@@ -18,7 +18,8 @@ Read this before changing anything. If a change breaks a rule, ask first.
 5. **After every change (when told to code):** update the test link and give a fresh `SheetToTask.zip`.
 6. **When uploading to GitHub:** name which old files in `docs/assets/` to delete. Keep only the newest `index-….js` and `index-….css`.
 7. **Give complete files** ready to upload, never code snippets to paste in by hand.
-8. **Every change updates `PROJECT_HANDOFF.md` and `RULES.md`** (this rule book), in the same zip, every time.
+8. **Every change updates `README.md`, `RULES.md`, `DESIGN.md`, and `PROJECT_HANDOFF.md`**, all inside the same zip, every time.
+10. **Non-Coder Delivery Rule (`README.md`):** Every time a new package or change is handed over, put clear click-by-click implementation/upload steps inside `README.md` (and in the reply) for a non-coder, and keep SheetToTask's markdown files completely separate from personal studio / Business Health docs.
 9. **Strict animation rule:** Every animation and transition across both desktop and mobile **must use `ease-in-out` and last at least `0.5s` (`500ms`)**. Desktop hover actions must expand/fade smoothly without flickering or snapping nearby cards up and down when scrolling the pointer over tasks.
 
 ---
@@ -89,7 +90,7 @@ Read this before changing anything. If a change breaks a rule, ask first.
 | 5.3 | **Sample notice:** "Tasks starting with Sample · are examples" + **Clear sample tasks**. Replaces the old Reset button, which could wipe real tasks. |
 | 5.4 | **Tags bar (filter):** filled dot = shown; empty ring + crossed-out name = hidden. |
 | 5.5 | **Report** (per month, arrows to change): big numbers **Done · Still open · Overdue** (Overdue hidden when 0) + **donut by tag** + **bar per tag** (done / total). |
-| 5.6 | **Footer & Version (`v52` onwards):** "SheetToTask v52 · free & open source · Your tasks stay on this device · Make it yours" (bump `v53`, `v54`… on future releases; also shown in phone `☰` About section). |
+| 5.6 | **Footer & Version (`v53` onwards):** "SheetToTask v53 · free & open source · Your tasks stay on this device · Make it yours" (bump `v53`, `v54`… on future releases; also shown in phone `☰` About section). |
 
 ## 5b. Phone layout (< 768 px, portrait & landscape)
 
@@ -136,3 +137,17 @@ Laptop & wide-tablet views (`>= 768 px`) keep the full workspace (compact header
 - App and repo name: **SheetToTask** (capital S, T, T, easy to read).
 - Repo: `github.com/PankajKukreti/SheetToTask` · Live: `https://pankajkukreti.github.io/SheetToTask/`
 - Repo description: *Free, simple task planner like Google Keep and Calendar: 3-day, month and report views, monthly repeats, CSV and calendar import. Your tasks stay on your device.*
+
+---
+
+## 9. v53 Upgrades (Checklists, Weekly Repeat, Schedule Month & DIY Google Sheet)
+
+| # | Rule |
+|---|---|
+| 9.1 | **Interactive Checklists (`checklist?: ChecklistItem[]`):** Tasks can hold Google Keep-style checkable sub-items (`☐`). Users can tick/untick sub-items directly from Day view cards, Month Schedule cards, or inside the editor, persisted in Sheet CSV column 7 (`Checklist`) and Apps Script `Tasks` tab. |
+| 9.2 | **Repeat includes Every Week:** `repeatEvery = 7` (`Every week · 12 weeks`) is added alongside `Daily`, `Monthly`, `3-Monthly`, and `Yearly`. |
+| 9.3 | **Unified Month / Year Label (`Dec '26`, `Jan '27`):** All mobile view top bars (Day, Month & Schedule, Report) format month/year consistently via `formatMobileTopMonth`. |
+| 9.4 | **Google Calendar-Style Phone Month & Schedule View:** Opens with a collapsible 7-column dot calendar above a continuous day-by-day task stream. Scrolling down smoothly collapses the calendar (`500ms ease-in-out`); tapping the top month header toggles it up/down. Empty days appear as slim, compact single-line separated boxes (`Nothing planned · +`) instead of tall empty boxes or fake samples. Includes a one-tap `Day view` toggle in the sub-bar or by tapping any day header. |
+| 9.5 | **Calm Editor Toolbar + Native Voice Tip + Back Guard:** Editor displays Checklist prominently with quiet icon/text actions underneath (**Add note**, **Add link**, **Copy text**) plus a subtle keyboard microphone / `Win + H` voice typing tip. Closing/Back with unsaved changes prompts **Go back without saving? [Go back] [Stay]**. Existing tasks auto-save gently (`600ms`) and display a floating toast (**Saving…** → green **✓ Saved** / **Saved to Sheet**). Refresh resumes active navigation view and unsaved draft automatically. |
+| 9.6 | **DIY Private Google Sheet Sync (`apps-script/Code.gs`):** Optional zero-cost two-way sync to the user’s own Google Sheet Web App URL (+ optional `SYNC_TOKEN` passcode), using `LockService`, `REV` revision tracking, `text/plain` POSTs, and local-only photo storage so Sheet 50k cell limits are never hit. Public users own and manage their own data/deployments. |
+| 9.7 | **Custom PWA Icon Shortcut:** Home Screen install instructions guide users to bookmark/install their standalone GitHub Pages PWA URL (never raw `script.google.com` iframe URLs) while connecting DIY Google Sheet sync inside the app. |

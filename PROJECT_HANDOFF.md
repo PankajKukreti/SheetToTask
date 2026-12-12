@@ -7,11 +7,11 @@
 
 ## 1. Current state
 
-- **Last updated:** 12 Dec 2026 (`v52`)
+- **Last updated:** 12 Dec 2026 (`v53`)
 - **Status:** Unified Google Keep & Google Tasks design (`v52`) across mobile (<768px) and laptop/tablet (>=768px): simplified 2-box **Title + Note** editor (no confusing duplicate Description box), universal **Merge vs Start fresh (Replace all)** import choices (+ Undo), CSV Repeat & Note import restoration, full-screen mobile Day swipe, top-bar Light/Dark switch on mobile, crisp Google Tasks-style `16px` `○` rings, Keep-style task Photo attach & Quick Link OG previews, **Share SheetToTask**, and rebuilt GitHub Pages `docs/` folder.
 - **Live app:** https://pankajkukreti.github.io/SheetToTask/
 - **Repo:** https://github.com/PankajKukreti/SheetToTask (Public, MIT)
-- **Latest build files in `docs/assets/`:** `index-wC7uMRdx.js`, `index-CiNf4lwo.css` (delete older `index-….js` / `index-….css` files on GitHub when uploading)
+- **Latest build files in `docs/assets/`:** `index-6_zFCIuh.js`, `index-DUOz0e5G.css` (delete old `v52` files `index-wC7uMRdx.js` and `index-CiNf4lwo.css` on GitHub when uploading)
 - **Owner:** Pankaj Kukreti (https://pankajkukreti.com/)
 
 ## 2. What the app is
@@ -19,7 +19,7 @@
 A free, simple task planner like Google Keep and Calendar. Tasks are saved in the browser by default. Optional sync with the user's **own** Firebase.
 It started as the "3-Day Tasks" page inside *Studio Ledger & Job Finder* (AI Studio) and was moved out as a standalone app on 12 Dec 2026. Studio Ledger is untouched.
 
-All UI and behaviour rules → **`RULES.md`**.
+All UI and behaviour rules → **`RULES.md`** · Design spec → **`DESIGN.md`** · Non-coder steps → **`README.md`**.
 
 ## 3. How it's built
 
@@ -153,3 +153,15 @@ sample-import.csv          example file for Import
 - [ ] Optional: let monthly/yearly repeats also skip "overdue" (currently they count; daily doesn't).
 - [ ] Later: Google sign-in → save to Firebase or own Google Sheet (RULES.md 7.7, 7.8). Kept for the future.
 - [ ] Repo page: add Website link + topics (`task-manager todo planner productivity react firebase github-pages open-source`).
+
+---
+
+## v53 Release Summary (12 Dec 2026)
+
+- **Version:** `v53` (`53.0.0`) — synced across `src/types.ts`, `package.json`, `README.md`, `RULES.md`, and `docs/`.
+- **New DIY Backend (`apps-script/Code.gs`):** Self-contained Apps Script using `SpreadsheetApp.getActiveSpreadsheet()`, `Tasks` tab (7 columns including `Checklist`), `LockService`, optional `SYNC_TOKEN`, and `text/plain` CORS-safe `doPost`.
+- **Interactive Checklists (`src/lib/checklist.ts`, `src/components/ChecklistCardBlock.tsx`):** Sub-item toggling directly on mobile Day/Month cards and inside Editor, serialized in CSV column 7 (`Checklist`).
+- **Every Week Repeat (`src/lib/dates.ts`):** Added `every: 7` (`Every week`, 12 occurrences).
+- **Phone Schedule & Collapsible Dot Calendar (`src/components/MobileMonthView.tsx`):** Smooth `500ms ease-in-out` scroll-collapse calendar, continuous daily stream with slim separated empty-day boxes, `Day view` shortcut, and unified `Dec '26` / `Jan '27` headers (`formatMobileTopMonth`).
+- **Editor UX (`src/components/TaskBoard.tsx`):** Auto-save with floating status toast (**Saving…** → green **✓ Saved**), Back/Close unsaved-changes guard, session draft & route resume, quiet toolbar, keyboard voice typing hint, and 1-tap Move-overdue Undo.
+- **GitHub Pages Assets Cleanup Checklist:** When uploading `docs/` to GitHub, **delete** the old `v52` files in `docs/assets/` (`index-wC7uMRdx.js`, `index-CiNf4lwo.css`) and keep only the newly built `v53` files.
