@@ -10,7 +10,7 @@ import { MobileSheetList } from './MobileSheetList';
 import { MobileSearchOverlay } from './MobileSearchOverlay';
 import { RoundCheckButton } from './RoundCheckButton';
 import { PhotoLightboxModal, TaskAttachmentView } from './TaskAttachmentView';
-import type { SimpleTaskRow, SortMode } from '../types';
+import { APP_VERSION, type SimpleTaskRow, type SortMode } from '../types';
 import { getTagCardStyle, getTagColorVar, PRESET_TAGS } from '../lib/tags';
 import {
   TODAY,
@@ -28,14 +28,13 @@ import {
   formatDayHeader,
   formatThreeDayRange,
 } from '../lib/dates';
-import { splitTitleAndDetail, extractUrls, renderDetailWithLinks, highlightMatch } from '../lib/taskText';
+import { splitTitleAndDetail, extractUrls, renderDetailWithLinks, renderTextWithLinks, highlightMatch } from '../lib/taskText';
 import { buildFourColumnCsv, sortTasksList } from '../lib/csv';
 import { compressImageFile } from '../lib/media';
 import { fetchLinkPreview, normalizeHttpUrl, type LinkPreviewData } from '../lib/linkPreview';
 import { SAMPLE_TASKS } from '../data/sampleTasks';
 import { useCloudSync } from '../data/cloudSync';
 import {
-  AlignLeft,
   Calendar,
   Check,
   ChevronLeft,
@@ -172,12 +171,15 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [desktopSelectedIds, setDesktopSelectedIds] = useState<string[]>([]);
-  const [undoDelete, setUndoDelete] = useState<{ items: SimpleTaskRow[]; label: string } | null>(null);
+  const [undoDelete, setUndoDelete] = useState<{
+    items: SimpleTaskRow[];
+    label: string;
+    restoreAll?: SimpleTaskRow[];
+  } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   // Snapshot of the task when the edit screen opened, to spot what changed
   const editorOriginalRef = useRef<{
     title: string;
-    notes: string;
     note: string;
     tag: string;
     done: boolean;
@@ -189,7 +191,6 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   type EditorPrompt = 'scope' | 'done' | 'delete';
   const [editorPrompt, setEditorPrompt] = useState<EditorPrompt | null>(null);
   const saveChoicesRef = useRef<{ scope?: 'one' | 'all'; keepDone?: boolean }>({});
-  const [editorNotes, setEditorNotes] = useState<string>('');
   const [editorRepeatEvery, setEditorRepeatEvery] = useState<number | null>(null); // null = one-time; 0 = daily; else months
   const [editorRepeatOpen, setEditorRepeatOpen] = useState<boolean>(false);
   // Warning shown when a repeating task's repeat is changed while editing; holds the option to go back to
@@ -526,7 +527,6 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorTag(lastTag || activeVisibleTag || 'Work');
     setEditorTitle('');
     setEditorNote('');
-    setEditorNotes('');
     setEditorPinned(false);
     setEditorPhoto(undefined);
     setEditorPhotoError(null);
@@ -545,14 +545,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const openTaskEditor = (task: SimpleTaskRow) => {
     const { title, detail } = splitTitleAndDetail(task.text);
+    const combinedNote = [detail, task.note?.trim()].filter(Boolean).join('\n\n');
     setEditorMode('edit');
     setEditorTaskId(task.id);
     setEditorDate(task.date);
     setEditorDone(task.done);
     setEditorTag(task.tag || '');
     setEditorTitle(title);
-    setEditorNotes(detail);
-    setEditorNote(task.note || '');
+    setEditorNote(combinedNote);
     setEditorPinned(!!task.pinned);
     setEditorPhoto(task.photo);
     setEditorPhotoError(null);
@@ -562,8 +562,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     lastFetchedUrlRef.current = task.link && task.linkPreview ? task.link : '';
     editorOriginalRef.current = {
       title,
-      notes: detail,
-      note: task.note || '',
+      note: combinedNote,
       tag: task.tag || '',
       done: task.done,
       photo: task.photo,
@@ -826,6 +825,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
       window.clearTimeout(undoTimerRef.current);
       undoTimerRef.current = null;
     }
+    if (undoDelete.restoreAll) {
+      setTasks(undoDelete.restoreAll);
+      setUndoDelete(null);
+      return;
+    }
     const restore = undoDelete.items;
     setTasks((prev) => {
       const existingIds = new Set(prev.map((t) => t.id));
@@ -882,8 +886,6 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     const title = editorTitle.trim();
     if (!title) return;
     const targetDate = editorDate || TODAY;
-    const description = editorNotes.trim();
-    const combined = description ? `${title}\n${description}` : title;
     const cleanTag = editorTag.trim();
     const cleanNote = editorNote.trim();
     const cleanLink = normalizeHttpUrl(editorLink) || undefined;
@@ -893,8 +895,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     // Questions before saving (each asked once)
     const orig = editorOriginalRef.current;
     const editingRepeat = editorMode === 'edit' && !!tasks.find((t) => t.id === editorTaskId)?.repeatId;
-    const sharedChanged =
-      !!orig && (orig.title !== title || orig.notes.trim() !== description || orig.tag !== cleanTag);
+    const sharedChanged = !!orig && (orig.title !== title || orig.tag !== cleanTag);
     const sameRepeat = editingRepeat && (tasks.find((t) => t.id === editorTaskId)?.repeatEvery ?? 1) === editorRepeatEvery;
     if (editingRepeat && sameRepeat && sharedChanged && !choices.scope) {
       setEditorPrompt('scope');
@@ -921,8 +922,8 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
           date,
           done: i === 0 ? finalDone : false,
           tag: cleanTag || undefined,
-          text: combined,
-          ...(i === 0 && cleanNote ? { note: cleanNote } : {}),
+          text: title,
+          ...(cleanNote ? { note: cleanNote } : {}),
           ...(i === 0 && editorPinned ? { pinned: true } : {}),
           ...(i === 0 && editorPhoto ? { photo: editorPhoto } : {}),
           ...(i === 0 && cleanLink ? { link: cleanLink } : {}),
@@ -973,7 +974,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               date: targetDate,
               done: finalDone,
               tag: cleanTag || undefined,
-              text: combined,
+              text: title,
               note: cleanNote || undefined,
               pinned: editorPinned || undefined,
               photo: editorPhoto || undefined,
@@ -982,9 +983,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               order: nextOrder,
             };
           }
-          // "All entries": same name, description and tag on every entry of this repeat
+          // "All entries": same title and tag on every entry of this repeat (preserve any existing detail)
           if (choices.scope === 'all' && existing.repeatId && t.repeatId === existing.repeatId) {
-            return { ...t, tag: cleanTag || undefined, text: combined };
+            const otherDetail = splitTitleAndDetail(t.text).detail;
+            return {
+              ...t,
+              tag: cleanTag || undefined,
+              text: otherDetail ? `${title}\n${otherDetail}` : title,
+            };
           }
           return t;
         });
@@ -1219,10 +1225,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const draggedTitle = activeDrag ? splitTitleAndDetail(activeDrag.task.text).title : '';
   const draggedDetail = activeDrag ? splitTitleAndDetail(activeDrag.task.text).detail : '';
   const draggedColorVar = activeDrag ? getTagColorVar(activeDrag.task.tag) : '--c1';
-  const editorUrls = useMemo(
-    () => extractUrls(`${editorNotes}\n${editorNote}`),
-    [editorNotes, editorNote]
-  );
+  const editorUrls = useMemo(() => extractUrls(editorNote), [editorNote]);
 
   const selectedDayMeta = formatDayHeader(selectedDate);
 
@@ -3082,7 +3085,9 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                                   </div>
                                   {renderDetailWithLinks(detail)}
                                   {task.note && (
-                                    <div className="mt-1 text-xs leading-snug text-[var(--fg)]/80 break-words">📝 {task.note}</div>
+                                    <div className="mt-1 text-xs leading-snug text-[var(--fg)]/80 whitespace-pre-wrap break-words">
+                                      📝 {renderTextWithLinks(task.note)}
+                                    </div>
                                   )}
                                   <TaskAttachmentView
                                     photo={task.photo}
@@ -3245,8 +3250,8 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                                   </div>
                                 )}
                                 {task.note && (
-                                  <div className="mt-1 text-[11px] leading-snug text-[var(--fg)]/80 line-clamp-2 break-words">
-                                    📝 {task.note}
+                                  <div className="mt-1 text-[11px] leading-snug text-[var(--fg)]/80 whitespace-pre-wrap line-clamp-2 break-words">
+                                    📝 {renderTextWithLinks(task.note)}
                                   </div>
                                 )}
                                 <TaskAttachmentView
@@ -3535,7 +3540,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
       {/* ======================== GOOGLE-STYLE FULL-SCREEN DISTRACTION-FREE TASK EDITOR ======================== */}
       {/* Footer: what this free app is and where data lives (desktop/tablet; phone shows About in ☰ drawer) */}
       <footer className="hidden md:block px-4 pt-2 pb-6 text-center text-xs text-[var(--mut)]">
-        SheetToTask · free &amp; open source ·{' '}
+        SheetToTask {APP_VERSION} · free &amp; open source ·{' '}
         {sync.status === 'synced' || sync.status === 'saving'
           ? 'Synced to your account'
           : 'Your tasks stay on this device'}{' '}
@@ -3570,7 +3575,26 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
       {importOpen && (
         <ImportDialog
           existing={tasks}
-          onImport={(rows) => setTasks((prev) => [...prev, ...rows])}
+          onImport={(rows, mode) => {
+            if (mode === 'replace') {
+              const previous = tasksRef.current;
+              setTasks(rows);
+              if (previous.length > 0) {
+                if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+                setUndoDelete({
+                  items: previous,
+                  restoreAll: previous,
+                  label: `Replaced ${previous.length} tasks`,
+                });
+                undoTimerRef.current = window.setTimeout(() => {
+                  setUndoDelete(null);
+                  undoTimerRef.current = null;
+                }, 7000);
+              }
+            } else {
+              setTasks((prev) => [...prev, ...rows]);
+            }
+          }}
           onClose={() => setImportOpen(false)}
         />
       )}
@@ -4068,42 +4092,22 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   </div>
                 </div>
 
-                {/* 2. Description / Notes Row */}
-                <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
-                  <AlignLeft className="w-4 h-4 mt-1 sm:mt-2.5 text-[var(--mut)] shrink-0" />
-                  <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                    <label className="hidden sm:block text-xs font-medium text-[var(--mut)]">
-                      Description / notes
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={editorNotes}
-                      onChange={(e) => {
-                        setEditorNotes(e.target.value);
-                        markEdited();
-                      }}
-                      placeholder="Add details, links, or checklist items…"
-                      className="w-full min-w-0 px-0 sm:px-3.5 py-0.5 sm:py-2.5 text-sm rounded-none sm:rounded-xl border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] resize-y leading-relaxed outline-none placeholder:text-[var(--mut)]/75"
-                    />
-                  </div>
-                </div>
-
-                {/* 3. Note: what happened (shows on the card and in the Report) */}
+                {/* 2. Note (details, links, or what happened — shows on card and in Report) */}
                 <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
                   <StickyNote className="w-4 h-4 mt-1 sm:mt-2.5 text-[var(--warn)] shrink-0" />
                   <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                     <label className="hidden sm:block text-xs font-medium text-[var(--mut)]">
-                      Note <span className="font-normal">· what happened (shows in Report)</span>
+                      Note <span className="font-normal">· details, links, or what happened (shows in Report)</span>
                     </label>
                     <textarea
-                      rows={2}
+                      rows={3}
                       value={editorNote}
                       onChange={(e) => {
                         setEditorNote(e.target.value);
                         markEdited();
                       }}
-                      placeholder="Add note · what happened (shows in Report)"
-                      className="w-full min-w-0 px-0 sm:px-3 py-0.5 sm:py-2 text-sm rounded-none sm:rounded-lg border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] resize-y outline-none placeholder:text-[var(--mut)]/75"
+                      placeholder="Add note, details, links, or what happened…"
+                      className="w-full min-w-0 px-0 sm:px-3.5 py-0.5 sm:py-2.5 text-sm rounded-none sm:rounded-xl border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] resize-y leading-relaxed outline-none placeholder:text-[var(--mut)]/75"
                     />
                   </div>
                 </div>
@@ -4235,7 +4239,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               {editorPrompt && (
                 <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--warn)]/50 bg-[var(--warn)]/10 px-4 py-3 text-sm">
                   <span className="flex-1 min-w-0 text-[var(--fg)]">
-                    {editorPrompt === 'scope' && 'This task repeats. Change the name, description and tag for:'}
+                    {editorPrompt === 'scope' && 'This task repeats. Change the title and tag for:'}
                     {editorPrompt === 'done' && 'This task was marked done. Save it as not done?'}
                     {editorPrompt === 'delete' &&
                       (editingTask?.repeatId

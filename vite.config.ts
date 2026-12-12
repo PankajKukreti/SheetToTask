@@ -55,35 +55,29 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
-      // Strip temporary uploaded session assets from build output & keep src/assets if needed
+      // Strip temporary uploaded session assets if present in build output
       {
         name: 'clean-build-output',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) return;
           for (const outName of ['dist', 'docs']) {
-            const outDir = path.resolve(__dirname, outName);
+            const outDir = path.resolve(import.meta.dirname, outName);
             const tempUploads = path.join(outDir, 'assets', 'aistudio');
             if (fs.existsSync(tempUploads)) {
               fs.rmSync(tempUploads, {recursive: true, force: true});
             }
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.join(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
         },
       },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: false,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

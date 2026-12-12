@@ -11,7 +11,7 @@ import {
 } from '../lib/dates';
 import { getTagCardStyle, getTagColorVar } from '../lib/tags';
 import { sortTasksList } from '../lib/csv';
-import { renderDetailWithLinks, splitTitleAndDetail } from '../lib/taskText';
+import { renderDetailWithLinks, renderTextWithLinks, splitTitleAndDetail } from '../lib/taskText';
 import { RoundCheckButton } from './RoundCheckButton';
 import { TaskAttachmentView } from './TaskAttachmentView';
 
@@ -318,7 +318,9 @@ export function MobileMonthView({
                     </div>
                     {renderDetailWithLinks(detail)}
                     {task.note && (
-                      <div className="mt-1 text-xs text-[var(--fg)]/80 break-words">📝 {task.note}</div>
+                      <div className="mt-1 text-xs text-[var(--fg)]/80 whitespace-pre-wrap break-words">
+                        📝 {renderTextWithLinks(task.note)}
+                      </div>
                     )}
                     <TaskAttachmentView
                       photo={task.photo}

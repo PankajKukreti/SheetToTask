@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { SortMode } from '../types';
+import { APP_VERSION, type SortMode } from '../types';
 import type { CloudSync } from '../data/cloudSync';
 import { SyncButton } from './SyncButton';
 import { usePWAInstall } from '../lib/usePWAInstall';
@@ -362,7 +362,7 @@ export function MobileDrawer({
 
             {/* About section (replaces repeated page footer on phone) */}
             <div className="mt-auto px-5 py-4 border-t border-[var(--line)] text-xs text-[var(--mut)] leading-relaxed grid gap-1.5">
-              <div className="font-medium text-[var(--fg)]">About SheetToTask</div>
+              <div className="font-medium text-[var(--fg)]">About SheetToTask · {APP_VERSION}</div>
               <div>
                 Free &amp; open source ·{' '}
                 {sync.status === 'synced' || sync.status === 'saving'

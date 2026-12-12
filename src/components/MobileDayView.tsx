@@ -16,7 +16,7 @@ import type { SimpleTaskRow, SortMode } from '../types';
 import { TODAY, addDays, formatDayHeader, repeatPlan } from '../lib/dates';
 import { sortTasksList } from '../lib/csv';
 import { getTagCardStyle, getTagColorVar } from '../lib/tags';
-import { renderDetailWithLinks, splitTitleAndDetail } from '../lib/taskText';
+import { renderDetailWithLinks, renderTextWithLinks, splitTitleAndDetail } from '../lib/taskText';
 import { RoundCheckButton } from './RoundCheckButton';
 import { TaskAttachmentView } from './TaskAttachmentView';
 
@@ -267,11 +267,11 @@ export function MobileDayView({
           )}
           {task.note && (
             <div
-              className={`mt-1 text-xs leading-snug text-[var(--fg)]/80 break-words ${
+              className={`mt-1 text-xs leading-snug text-[var(--fg)]/80 whitespace-pre-wrap break-words ${
                 isDoneSection ? 'line-clamp-2' : ''
               }`}
             >
-              📝 {task.note}
+              📝 {renderTextWithLinks(task.note)}
             </div>
           )}
           <TaskAttachmentView

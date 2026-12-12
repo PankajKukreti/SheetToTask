@@ -51,30 +51,35 @@ export function highlightMatch(text: string, query: string): ReactNode {
   );
 }
 
+export function renderTextWithLinks(text: string): ReactNode {
+  if (!text) return null;
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, i) => {
+    if (/^https?:\/\/[^\s]+/i.test(part)) {
+      return (
+        <a
+          key={i}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 text-[var(--c1)] underline underline-offset-2 hover:opacity-80 break-all"
+        >
+          <span>{part}</span>
+          <ExternalLink className="w-3 h-3 inline shrink-0" />
+        </a>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
 export function renderDetailWithLinks(detail: string) {
   if (!detail) return null;
-  const parts = detail.split(/(https?:\/\/[^\s]+)/g);
   return (
     <p className="mt-1 text-xs text-[var(--mut)] leading-relaxed whitespace-pre-wrap break-words">
-      {parts.map((part, i) => {
-        if (/^https?:\/\/[^\s]+/i.test(part)) {
-          return (
-            <a
-              key={i}
-              href={part}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 text-[var(--c1)] underline underline-offset-2 hover:opacity-80 break-all"
-            >
-              <span>{part}</span>
-              <ExternalLink className="w-3 h-3 inline shrink-0" />
-            </a>
-          );
-        }
-        return <span key={i}>{part}</span>;
-      })}
+      {renderTextWithLinks(detail)}
     </p>
   );
 }

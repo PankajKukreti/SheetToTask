@@ -24,3 +24,5 @@ export interface SimpleTaskRow {
 }
 
 export type SortMode = 'manual' | 'tag' | 'open';
+
+export const APP_VERSION = 'v52';

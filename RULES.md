@@ -44,8 +44,8 @@ Read this before changing anything. If a change breaks a rule, ask first.
 | 3.4 | **Repeat sits on its own row**, left-aligned under the date, as a **grey box**: `↻ Doesn't repeat ⌄`. It must not be far right, where it's out of sight. |
 | 3.5 | **Buttons & clean layout:** **📌 Pin** button + **Save** when creating (top-right next to top-left `✕`, like Google Keep & Calendar); **📌 Pin** + **Update** (top-right) and **Update entry** (bottom) when editing. On **phone**, keep divider rows clean with no nested boxes around every field or unselected chip; the title wraps left-aligned across lines without auto-scrolling to the end when editing an existing task. |
 | 3.6 | **Delete task** = small grey link bottom-left of the edit screen (not next to Update). Asks first: normal task → "Delete this task completely?"; repeating task → "This task repeats. Delete all N entries of it?". The 🗑 on a card deletes only that one entry. |
-| 3.8 | **Description ≠ Note.** Description = what the task is. **Note** = what happened (e.g. "Client replied: no longer needs the service"). The Note shows on the card (📝) and in the Report's "Notes this month". The old "Meeting or reference link" field became the Note field; links in Description still work. |
-| 3.9 | **Editing a repeating task's name / description / tag** asks on save: **[This entry only] [All entries]**. The Note always stays with its own entry. |
+| 3.8 | **2-box editor (`Title` + `Note`):** No separate Description box. Box 1 = **Title**; Box 2 = **Note** (details, clickable links, or what happened — shows on cards with `📝` and in the Report's "Notes this month"). Opening older tasks merges any legacy description into **Note** so nothing is lost. |
+| 3.9 | **Editing a repeating task's title or tag** asks on save: **[This entry only] [All entries]**. When editing later, the Note stays with its own entry (creating a new repeat puts its initial Note on every copy). |
 | 3.10 | **Opening a done task:** the first thing shown is "✓ This task is done · [Mark as not done]". The "Mark as completed" box is only for open tasks. |
 | 3.11 | **Editing a done task** un-ticks it automatically with a short animation ("↩ Un-ticked because you edited it · [Keep it done]"). On save it asks: "This task was marked done. Save it as not done?" **[Keep it done] [Mark as not done]**. |
 | 3.12 | **Attachments (Keep style):** Create/Edit includes a **Quick link** field (fetches Open Graph `og:image`, title & site name via `/api/link-preview`, or YouTube thumbnail client-side, falling back gracefully on static hosts) and an **Attach photo** picker (compressed locally in the browser, saved on device, shown as a card thumbnail with tap-to-zoom lightbox). |
@@ -89,7 +89,7 @@ Read this before changing anything. If a change breaks a rule, ask first.
 | 5.3 | **Sample notice:** "Tasks starting with Sample · are examples" + **Clear sample tasks**. Replaces the old Reset button, which could wipe real tasks. |
 | 5.4 | **Tags bar (filter):** filled dot = shown; empty ring + crossed-out name = hidden. |
 | 5.5 | **Report** (per month, arrows to change): big numbers **Done · Still open · Overdue** (Overdue hidden when 0) + **donut by tag** + **bar per tag** (done / total). |
-| 5.6 | **Footer:** "SheetToTask · free & open source · Your tasks stay on this device · Make it yours". |
+| 5.6 | **Footer & Version (`v52` onwards):** "SheetToTask v52 · free & open source · Your tasks stay on this device · Make it yours" (bump `v53`, `v54`… on future releases; also shown in phone `☰` About section). |
 
 ## 5b. Phone layout (< 768 px, portrait & landscape)
 
@@ -113,8 +113,8 @@ Laptop & wide-tablet views (`>= 768 px`) keep the full workspace (compact header
 | # | Rule |
 |---|---|
 | 6.1 | **Import:** `.csv` and calendar `.ics` (Google Calendar, Outlook, Apple). Several files at once merge into one list. |
-| 6.2 | **Duplicates** (same date + same title) are skipped. A preview comes before importing: "Found 42 · 5 already here · 37 new". |
-| 6.3 | **CSV columns:** Date, Done, Tag, Task (+ optional Notes). Dates `2026-12-31`, `31-12-2026` or `31/12/2026`. |
+| 6.2 | **Merge or Start fresh (one rule for all):** Every import offers two clear choices: **Merge with current tasks** (default — keeps existing tasks, skips same-date + same-title duplicates, adds new ones) or **Start fresh (Replace all tasks)** (replaces everything currently on the board with the file's tasks + **Undo** bar). |
+| 6.3 | **CSV columns:** Date, Done, Tag, Task (+ optional Notes, Repeat, Note). Dates `2026-12-31`, `31-12-2026`, `31/12/2026`, or Excel `31-Dec-26`. Repeat restores both new `#id` exports and older CSV exports. |
 | 6.4 | **Calendar events** → tag "Calendar", with the time in front of the title ("10:00 Discovery Call"). Repeating calendar events come in once. |
 | 6.5 | **Export** → `SheetToTask-<date>.csv`, columns: Date · Done · Tag · Task & Detail · Repeat. |
 

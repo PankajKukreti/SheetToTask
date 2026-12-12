@@ -7,11 +7,11 @@
 
 ## 1. Current state
 
-- **Last updated:** 12 Dec 2026
-- **Status:** Unified Google Keep & Google Tasks design across mobile (<768px) and laptop/tablet (>=768px): full-screen mobile Day swipe (works even on short/empty cards), top-bar Light/Dark switch on mobile (no duplicate drawer toggle or repeated day number), crisp Google Tasks-style `16px` `○` rings aligned with line-1 task titles, Keep-style task Photo attach (local compression + full-size lightbox), Quick Link with Open Graph `og:image` / YouTube thumbnail previews (`/api/link-preview` on Node server, clean fallback on static GitHub Pages), **Share SheetToTask** in `☰` menu & desktop footer, `public/og-image.jpg` social share metadata, and rebuilt GitHub Pages `docs/` folder matching `github.com/PankajKukreti/SheetToTask`.
+- **Last updated:** 12 Dec 2026 (`v52`)
+- **Status:** Unified Google Keep & Google Tasks design (`v52`) across mobile (<768px) and laptop/tablet (>=768px): simplified 2-box **Title + Note** editor (no confusing duplicate Description box), universal **Merge vs Start fresh (Replace all)** import choices (+ Undo), CSV Repeat & Note import restoration, full-screen mobile Day swipe, top-bar Light/Dark switch on mobile, crisp Google Tasks-style `16px` `○` rings, Keep-style task Photo attach & Quick Link OG previews, **Share SheetToTask**, and rebuilt GitHub Pages `docs/` folder.
 - **Live app:** https://pankajkukreti.github.io/SheetToTask/
 - **Repo:** https://github.com/PankajKukreti/SheetToTask (Public, MIT)
-- **Latest build files in `docs/assets/`:** `index-B0pttt6Y.js`, `index-DcMM5N--.css` (delete older `index-….js` / `index-….css` files on GitHub when uploading)
+- **Latest build files in `docs/assets/`:** `index-wC7uMRdx.js`, `index-CiNf4lwo.css` (delete older `index-….js` / `index-….css` files on GitHub when uploading)
 - **Owner:** Pankaj Kukreti (https://pankajkukreti.com/)
 
 ## 2. What the app is
@@ -139,6 +139,11 @@ sample-import.csv          example file for Import
     - **Share SheetToTask & app `og:image` (`index.html`, `public/og-image.jpg`, `MobileDrawer.tsx`, `TaskBoard.tsx`):** Added a **Share SheetToTask** button inside the `☰` drawer (and desktop footer) using Web Share with clipboard fallback, plus `og:image` / `twitter:image` metadata pointing to `/og-image.jpg`.
 24. **Crisp Google Tasks-style `16px` check circle & Title-first card alignment (`RoundCheckButton.tsx`, `MobileDayView.tsx`, `MobileMonthView.tsx`, `MobileSearchOverlay.tsx`, `TaskBoard.tsx`):** Shrunk the `○` circle from `20px` (with a wide `44px` gutter) down to a clean `16px` / `1.5px` ring (`15px` compact) using an invisible extended tap target so thumb tapping stays effortless without visual bulk. Moved task titles up to line 1 aligned directly with `○`, and tucked details, notes, attachments, and `• Tag` / `↻ Repeat` / `📌 Pinned` badges neatly below across mobile and desktop cards.
 25. **GitHub repo & Pages build alignment (`LICENSE`, `README.md`, `public/firebase-config.js`, `public/icon.svg`, `public/pwa-*.png`, `index.html`, `vite.config.ts`, `package.json`, `docs/`):** Preserved the MIT `LICENSE` (`Copyright (c) 2026 Pankaj Kukreti`), `README.md` (`Make it yours` Firebase instructions), `public/firebase-config.js` comments, and original `#4f7cac` blue rounded-square white tick-mark app icon (`icon.svg` + matching `apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`) from `https://github.com/PankajKukreti/SheetToTask`. Configured relative `./` paths + `https://pankajkukreti.github.io/SheetToTask/` Open Graph URLs in `index.html` and `vite.config.ts`, added `build:pages`, and built the clean static `docs/` folder (`docs/assets/index-B0pttt6Y.js`, `docs/assets/index-DcMM5N--.css`).
+26. **CSV Repeat & Note import restoration (`src/lib/importers.ts`):** Updated CSV import to parse both `Repeat` (supporting current `#id` exports, older CSV exports without `#id`, and plain Excel labels like `Daily`/`Monthly`/`Yearly`, plus auto-expanding single hand-typed non-daily Excel rows) and `Note` (`📝`), as well as Excel `DD-Mon-YY` dates (e.g. `12-Dec-26`). Rebuilt `docs/` (`docs/assets/index-4kGeZpVD.js`).
+27. **v52 release — 2-box `Title + Note` editor, `Merge / Start fresh` import rule & visible version (`types.ts`, `package.json`, `taskText.tsx`, `ImportDialog.tsx`, `MobileDrawer.tsx`, `MobileDayView.tsx`, `MobileMonthView.tsx`, `TaskBoard.tsx`, `vite.config.ts`, `server.ts`):**
+    - **2-box editor:** Removed the extra middle `Description / notes` box so Create/Edit cleanly has **Title** + **Note** (details, clickable links, or what happened — shown on cards and in Report). Opening older tasks merges any legacy description into **Note** so nothing is lost.
+    - **One import rule for all (`Merge` vs `Start fresh`):** Import always offers **Merge with current tasks** (default, skips duplicates) or **Start fresh (Replace all tasks)** (+ 7s **Undo** bar).
+    - **Version `v52` & clean dev preview:** Bumped version to `v52` (`52.0.0`), shown subtly in the desktop footer and mobile `☰` **About SheetToTask** section; disabled Vite dev HMR WebSocket in `server.ts`/`vite.config.ts` so AI Studio preview stays error-free; rebuilt `docs/` (`docs/assets/index-wC7uMRdx.js`, `docs/assets/index-CiNf4lwo.css`).
 
 ## 6. Open points / possible next steps
 
