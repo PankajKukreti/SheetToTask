@@ -62,6 +62,20 @@ export function formatMonthTitle(ym: string): string {
   return dt.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+export function formatMonthNameOnly(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, 1));
+  const name = dt.toLocaleDateString('en-IN', { month: 'long', timeZone: 'UTC' });
+  return String(y) === TODAY.slice(0, 4) ? name : `${name} '${String(y).slice(2)}`;
+}
+
+export function formatMonthShort(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, 1));
+  const name = dt.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+  return String(y) === TODAY.slice(0, 4) ? name : `${name} '${String(y).slice(2)}`;
+}
+
 export function getMonthGridCells(ym: string): Array<{
   date: string;
   dayNum: number;

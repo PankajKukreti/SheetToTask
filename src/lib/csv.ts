@@ -20,15 +20,18 @@ export function buildFourColumnCsv(rows: SimpleTaskRow[]): string {
 
 export function sortTasksList(list: SimpleTaskRow[], sortMode: SortMode): SimpleTaskRow[] {
   const copy = [...list];
+  const pinOrder = (a: SimpleTaskRow, b: SimpleTaskRow) => Number(!!b.pinned) - Number(!!a.pinned);
   if (sortMode === 'tag') {
     return copy.sort((a, b) => {
+      const p = pinOrder(a, b);
+      if (p) return p;
       const ta = (a.tag || 'zzzz').toLowerCase();
       const tb = (b.tag || 'zzzz').toLowerCase();
       return ta.localeCompare(tb) || a.order - b.order;
     });
   }
   if (sortMode === 'open') {
-    return copy.sort((a, b) => Number(a.done) - Number(b.done) || a.order - b.order);
+    return copy.sort((a, b) => Number(a.done) - Number(b.done) || pinOrder(a, b) || a.order - b.order);
   }
-  return copy.sort((a, b) => a.order - b.order);
+  return copy.sort((a, b) => pinOrder(a, b) || a.order - b.order);
 }

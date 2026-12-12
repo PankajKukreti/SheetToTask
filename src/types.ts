@@ -13,6 +13,14 @@ export interface SimpleTaskRow {
   repeatEnded?: boolean; // set when a daily repeat is stopped, so it stops rolling forward
   created?: number; // when it was added (ms), for "Sort: Newest added"
   note?: string; // what happened, e.g. "Client replied: not needed" (shown in Report)
+  pinned?: boolean; // pinned tasks stay at the top of their day (Google Keep style)
+  photo?: string; // compressed image data URL attached to this task (stored locally on device)
+  link?: string; // saved quick link URL (http/https)
+  linkPreview?: {
+    title?: string;
+    image?: string;
+    site?: string;
+  };
 }
 
 export type SortMode = 'manual' | 'tag' | 'open';

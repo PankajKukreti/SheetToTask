@@ -12,15 +12,15 @@ Add a task in one screen, see your next 3 days at a glance, and check a monthly 
 
 ## What it does
 
-- **3-Day, Split, Month and Report views.** Today sits in the middle of the 3 days. Use the arrows, keyboard ← →, or swipe.
-- **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, a description and a **Note** (what happened, e.g. "client said no"). Notes show in the Report.
+- **3-Day, Split, Month, Sheet and Report views.** Today sits in the middle of the 3 days. Use the arrows, keyboard `←` `→`, or swipe.
+- **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, a description, a **Note** (what happened, e.g. "client said no"), **Quick link** (fetches Open Graph / YouTube previews), and **Attach photo** (saved locally on your device).
 - **Repeat** for bills, EMIs and birthdays: every day (until you stop it), every month, every 3 months or every year, starting on any date you pick. Missed daily tasks aren't counted as overdue. Each one is ticked off on its own. Tap **↻ Repeating** to see them all with their next date.
 - **Overdue strip:** unticked tasks from earlier days, with one-tap "Move to today".
-- **Drag and drop** tasks between days. Each day lists new tasks first, then repeating ones, then done ones (struck through, one tap to un-tick). Busy days scroll inside their column.
+- **Pin, Drag & Multi-Select:** Pin important tasks to the top, drag tasks between days on laptop, or multi-select tasks for batch Done, Pin, or Delete (with Undo).
 - **Report:** done vs open, overdue, a donut and bars by tag, and a list of this month's notes.
 - **Import:** `.csv` files, or calendar files (`.ics`) from Google Calendar, Outlook or Apple Calendar. Pick several files to merge them; duplicates are skipped.
 - **Export:** CSV that opens in Excel or Google Sheets.
-- **Light / Dark** switch; follows your device's setting until you choose. Works on phones, with a round + button at the bottom-right.
+- **Light / Dark** switch; follows your device's setting until you choose. Works on phones (installable PWA with a round `+` button at the bottom-right).
 - **Shortcut:** press **N** anywhere to create a task.
 
 ## Where your data lives
@@ -72,28 +72,37 @@ These Firebase values are safe to keep in a public repo. The rules in `firestore
 
 ```bash
 npm install
-npm run dev     # local preview
-npm run build   # builds into docs/ (what GitHub Pages serves)
+npm run dev          # local preview (with /api/link-preview support)
+npm run build:pages  # builds into docs/ (what GitHub Pages serves)
 ```
 
-React + TypeScript + Vite + Tailwind. Firebase is loaded from Google's CDN only when `firebase-config.js` is filled in.
+React 19 + TypeScript + Vite + Tailwind + `vite-plugin-pwa`. Firebase is loaded from Google's CDN only when `firebase-config.js` is filled in.
 
 ```
+server.ts                  optional Express server for local dev & /api/link-preview
 src/
-  App.tsx                  page wrapper (dark mode)
+  App.tsx                  page wrapper (dark mode + theme-color)
   types.ts                 the task row shape
   components/
     TaskBoard.tsx          main screen: views, drag & drop, Create/Edit screen
+    TaskAttachmentView.tsx photo thumbnail + OG/YouTube link preview + lightbox
+    MobileDrawer.tsx       phone menu drawer + Share SheetToTask
+    MobileDayView.tsx      phone single-day swipe view
+    MobileMonthView.tsx    phone month calendar + day list
+    MobileSheetList.tsx    phone card-based Sheet view
+    MobileSearchOverlay.tsx phone search overlay
+    RoundCheckButton.tsx   clean circular check ring
     TaskReport.tsx         monthly report
     ImportDialog.tsx       .csv / .ics import with duplicate check
-    RepeatingPanel.tsx     list of all monthly repeats
+    RepeatingPanel.tsx     list of all repeating tasks
     SyncButton.tsx         sign in / synced status
   data/
     sampleTasks.ts         demo tasks (dates relative to today)
     cloudSync.ts           optional Firebase sync
   lib/
-    dates.ts  tags.ts  taskText.tsx  csv.ts  importers.ts
+    dates.ts  tags.ts  taskText.tsx  media.ts  linkPreview.ts  csv.ts  importers.ts  usePWAInstall.ts
 public/firebase-config.js  optional sync settings
+public/og-image.jpg        social share preview image
 firestore.rules            database security rules
 ```
 

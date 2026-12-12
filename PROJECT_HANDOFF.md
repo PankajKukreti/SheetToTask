@@ -8,11 +8,10 @@
 ## 1. Current state
 
 - **Last updated:** 12 Dec 2026
-- **Status:** v1 live and working. Waiting for user feedback.
+- **Status:** Unified Google Keep & Google Tasks design across mobile (<768px) and laptop/tablet (>=768px): full-screen mobile Day swipe (works even on short/empty cards), top-bar Light/Dark switch on mobile (no duplicate drawer toggle or repeated day number), crisp Google Tasks-style `16px` `○` rings aligned with line-1 task titles, Keep-style task Photo attach (local compression + full-size lightbox), Quick Link with Open Graph `og:image` / YouTube thumbnail previews (`/api/link-preview` on Node server, clean fallback on static GitHub Pages), **Share SheetToTask** in `☰` menu & desktop footer, `public/og-image.jpg` social share metadata, and rebuilt GitHub Pages `docs/` folder matching `github.com/PankajKukreti/SheetToTask`.
 - **Live app:** https://pankajkukreti.github.io/SheetToTask/
 - **Repo:** https://github.com/PankajKukreti/SheetToTask (Public, MIT)
-- **Test link (Claude artifact):** https://claude.ai/artifact/M8r9na7nfoK9QbN846sYYS
-- **Latest build files** in `docs/assets/`: `index-DnDde7Ti.js`, `index-BhSs5jzs.css` (delete any others)
+- **Latest build files in `docs/assets/`:** `index-B0pttt6Y.js`, `index-DcMM5N--.css` (delete older `index-….js` / `index-….css` files on GitHub when uploading)
 - **Owner:** Pankaj Kukreti (https://pankajkukreti.com/)
 
 ## 2. What the app is
@@ -24,16 +23,24 @@ All UI and behaviour rules → **`RULES.md`**.
 
 ## 3. How it's built
 
-- **Stack:** React 19 + TypeScript + Vite + Tailwind 4. Icons: lucide-react.
-- **Build output:** `npm run build` → `docs/` (GitHub Pages serves `main` / `/docs`). `base: './'`, so it works under any repo name.
+- **Stack:** React 19 + TypeScript + Vite + Tailwind 4 + `vite-plugin-pwa`. Icons: lucide-react.
+- **PWA:** Manifest, Service Worker (`autoUpdate`), and home-screen icons (`public/icon.svg`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `apple-touch-icon.png`) so mobile users can install SheetToTask.
 - **Firebase:** loaded from Google's CDN (v10.12.2) **only** when `firebase-config.js` is filled in. Nothing to install.
 
 ```
+server.ts                  Optional Express server for AI Studio / local Node dev (SSRF-safe GET /api/link-preview)
 src/
-  App.tsx                  page wrapper (dark mode class)
-  types.ts                 task row shape
+  App.tsx                  page wrapper (dark mode class + theme-color meta sync)
+  types.ts                 task row shape (including photo, link, linkPreview)
   components/
-    TaskBoard.tsx          main screen: views, drag & drop, Create/Edit screen (~2700 lines, could be split)
+    TaskBoard.tsx          main screen: desktop/tablet views, phone top bar, Create/Edit screen
+    TaskAttachmentView.tsx photo thumbnail + OG/YouTube link preview card + PhotoLightboxModal
+    MobileDrawer.tsx       phone (<768px) ☰ drawer: grouped Views/Overview/Schedule/Tags/Sort/Tools (incl. Share) + bottom About section
+    MobileDayView.tsx      phone (<768px) Day cards with RoundCheckButton `○` rings, full-screen day-to-day horizontal swipe, non-repeating Today jump chip, and long-press multi-select
+    MobileMonthView.tsx    phone (<768px) half-and-half dot calendar + month chip strip ('27) + collapsible day task list
+    MobileSheetList.tsx    phone (<768px) card-based Sheet view with RoundCheckButton & inline tag select
+    MobileSearchOverlay.tsx phone (<768px) full-width search overlay with highlighted matches
+    RoundCheckButton.tsx   clean Google Tasks-style hollow circle check button replacing all native square checkboxes across phone & laptop
     TaskReport.tsx         monthly report (numbers, donut, bars)
     RepeatingPanel.tsx     ↻ Repeating list
     ImportDialog.tsx       .csv / .ics import, duplicate check, preview
@@ -42,12 +49,24 @@ src/
     sampleTasks.ts         demo tasks, dates relative to today (ids start "s-")
     cloudSync.ts           optional Firebase sync (users/{uid}, tasks as JSON)
   lib/
-    dates.ts               TODAY (local), date helpers, REPEAT_PLANS, isDailyRepeat
-    tags.ts                tag colours
+    dates.ts               TODAY (local), date helpers, REPEAT_PLANS, isDailyRepeat, short/month helpers
+    tags.ts                tag colours & pinned-only subtle highlight card style
     taskText.tsx           title / notes / links
+    media.ts               client-side image compression for task photos
+    linkPreview.ts         URL normalization, YouTube thumbnail extractor, and /api/link-preview fetcher
     csv.ts                 export + sorting
     importers.ts           CSV + ICS parsers, dedupe key
-public/firebase-config.js  optional sync settings (copied to docs/)
+    usePWAInstall.ts       PWA install prompt & iOS standalone detection hook
+public/
+  firebase-config.js       optional sync settings (copied to docs/firebase-config.js)
+  og-image.jpg             Open Graph preview image (1200x675) for social sharing
+  icon.svg                 vector app icon
+  apple-touch-icon.png     iOS home screen icon (180x180)
+  pwa-192x192.png          PWA icon (192x192)
+  pwa-512x512.png          PWA icon (512x512)
+  pwa-maskable-512x512.png Android maskable icon (512x512)
+docs/                      Built GitHub Pages static site (`npm run build:pages`, served from `main /docs`)
+LICENSE                    MIT License (Copyright (c) 2026 Pankaj Kukreti)
 firestore.rules            database security rules
 sample-import.csv          example file for Import
 ```
@@ -67,6 +86,10 @@ sample-import.csv          example file for Import
 | `repeatEvery` | 0 = daily · 1 = monthly · 3 = every 3 months · 12 = yearly |
 | `repeatEnded` | daily repeat stopped (no more top-ups) |
 | `note` | what happened (shown on the card and in the Report) |
+| `photo` | compressed local JPEG/image data URL attached to the task |
+| `link` | normalized `http(s)` quick link attached to the task |
+| `linkPreview` | cached `{ title?, image?, site? }` Open Graph / YouTube preview metadata |
+| `pinned` | `true` if pinned to top of its day (Google Keep style) |
 | `created` | when it was added (ms), for "Sort: Newest added" |
 
 ### Browser storage keys
@@ -96,6 +119,26 @@ sample-import.csv          example file for Import
 13. **Feedback round (14 points):** name/Today → home with today in the middle; tag colours in Sheet view; Light/Dark switch with label, following the device; divider before Report; repeating separator + new tasks on top; tags bar shows used tags only, tap = show only that tag; done tasks always visible struck through, one-tap un-tick, columns scroll; Description + new **Note** field (shown in Report); done-task editing (auto un-tick + ask on save); repeating edits ask "This entry only / All entries"; **Delete task** with warning (all entries for repeats); year shown as '27; Sheet view 15 rows + Show more; search top 5.
 14. **Google sign-in kept for the future** (keep the app simple).
 15. **Second feedback round:** tags bar counts open tasks only; month & split views get a month bar + wheel/swipe (and arrow keys now work after clicking a button); Report counts each repeating task once + "Repeating tasks" card; Report notes show a bold date + tag and jump-and-highlight the task; Sheet view rebuilt (Open/Done, tag dropdown, click row to open, Sort menu, one row per repeating task, no Open / Back buttons); sample tasks named "Sample · …" with Undo and "Show sample tasks"; rule added: every change updates RULES.md + PROJECT_HANDOFF.md.
+16. **Phone layout (<640 px) & PWA:** laptop/tablet (`>=640 px`) kept untouched. Added Google Calendar-style phone top bar (`☰ · Month · 🔍 · [12]`), `MobileDrawer` (labeled views, Sort, Import/Export, Theme, Sync, Add to Home screen), `MobileDayView` (default single-day swipe card opening on Today, no blank box, no drag/`Move:` buttons, 44×44 px checkboxes), `MobileMonthView` (half-and-half dot calendar + month chip strip + tapped day's tasks below, collapsing calendar on scroll/swipe/`December ▾` tap), `MobileSheetList` cards, `MobileSearchOverlay`, compact mobile Overdue/Sample chips, sticky bottom Save/Update bar on Create/Edit, Android Back `popstate` overlay closing, short phone notice text, and full PWA install support (`vite-plugin-pwa` + icons).
+17. **Phone polish & workflow rules:** Moved phone Tags into `MobileDrawer` (eliminating top-bar collision and repetition), added touch up/down task reordering (`⠿` grip in Manual order) to `MobileDayView`, simplified mobile Create/Edit screen to match Google Calendar's clean divider layout with sticky top `✕` + `Save`, enforced strict box/screen boundary containment (`RepeatingPanel`, `index.css`, mobile cards), and added Rule #1: do not write code or compile until the user finishes feedback and says "code".
+18. **Mobile UX refinement batch:** Grouped `MobileDrawer` with uppercase section labels and dividers (`Views`, `Overview`, `Schedule`, `Tags`, `Sort tasks`, `Tools`) plus a bottom `About SheetToTask` section (hiding the duplicate page footer on `<768px`); extended mobile layout up to `<768px` and tightened `768–1023px` top bar search toggle so landscape phones and tablets never clip; made the sticky header solid with `overflow-x-clip` and `pt-4` spacing so `Overdue` / `Sample` chips never bleed through or collide with `Dec 2026`; replaced mobile edit title `<input>` with an auto-sizing left-aligned `<textarea>` without end-scrolling on edit; added Google-style `<mark>` search highlighting in mobile and desktop search results; added smooth `ease-out` finger-tracking and drop-slot animation for mobile drag reordering; and added `'27` short year suffix to next-year month headers and chips (`January '27`, `Jan '27`).
+19. **Keep-style cards, two-color swipe & Gmail multi-select:** Removed native white square checkboxes on mobile (`MobileDayView` is checkbox-free; `MobileMonthView`, `MobileSheetList`, and `MobileSearchOverlay` use thin circular `RoundCheckButton` rings). Added two-sided card swipe in `MobileDayView` (**right → Green Done/Reopen**, **left → Red Delete** with bottom **Undo** toast) plus a one-time peek nudge animation (first 2 visits) and **long-press Multi-Select** bar (`Done/Reopen`, `📌 Pin/Unpin`, `Delete`). Added Google Keep-style **📌 Pin to top** (editor header + multi-select + day sorting) and subtle **7% tag color card tints** across mobile and desktop cards.
+20. **Unified Keep + Google Tasks laptop design & mobile pick-up blur / scroll protection:**
+    - **Mobile pick-up blur & floating card (`MobileDayView.tsx`):** Reordering a task on phone now matches desktop—dims and blurs the entire background (`bg-black/65 backdrop-blur-[5px]`), keeps the active day list crisp above the blur (`z-40`), and floats a lifted `1°`-tilted copy of the card with glowing tag border & deep shadow (`z-50`) over the `"Move here"` slot.
+    - **Accidental touch & scroll protection (`MobileDayView.tsx`):** Replaced instant pointer-down drag capture on `⠿` with a steady `200ms` touch-hold trigger (`touchAction: 'pan-y'` until picked up, cancelling immediately if vertical scroll starts, and only committing reorder if dragged `>= 8px` to another slot) plus tighter horizontal-vs-vertical swipe detection so normal scrolling never grabs or swipes cards by mistake.
+    - **Unified laptop design (`TaskBoard.tsx` + `RoundCheckButton.tsx`):** Replaced every remaining native `<input type="checkbox">` across 3-Day cards, Split Keep panel, Sheet table, Search dropdown, Floating Picked Card, and the Edit screen with clean circular `RoundCheckButton` rings; added hover **📌 Pin/Unpin** and **Select multiple** buttons (`Ctrl/Shift+Click` also supported) plus a desktop Gmail-style **Multi-Select** bar (`Done/Reopen`, `Pin/Unpin`, `Delete` + bottom **Undo** toast) and enriched the desktop Floating Picked Card with tag tints & `Pinned` badge.
+21. **Mobile `↑` / `↓` arrow reordering, neutral cards & strict `≥ 0.5s ease-in-out` animations:**
+    - **Removed mobile touch drag-and-drop (`MobileDayView.tsx`):** Removed `⠿` grip handles, blur overlay, and lifted floating card on mobile so cards stay 100% clean and scrolling never gets stuck. Replaced it with simple **`↑` / `↓` reorder arrows** in the Long-Press Multi-Select top bar whenever 1 open task is selected in `Manual order`.
+    - **Calm, un-highlighted cards (`tags.ts`, `TaskBoard.tsx`, mobile views):** Stopped giving every tagged card a 24% colored border & background tint (which made every card look highlighted in dark mode). Regular cards stay neutral with tag badges & colored `○` rings; tinted highlights/borders apply only to **📌 Pinned**, **Selected**, and **Just moved** cards.
+    - **Strict `≥ 0.5s ease-in-out` animation standard & flicker-free desktop hover (`index.css`, `TaskBoard.tsx`):** Set Tailwind's global default transition variables (`500ms ease-in-out`) and updated all CSS keyframes and component transitions to `>= 500ms ease-in-out`. Replaced desktop's instant `hidden → flex` hover action bar with smooth `grid-template-rows` + `opacity` `500ms ease-in-out` (+ `150ms` hover-intent delay) so moving the pointer across cards never flickers or makes nearby tasks jump.
+22. **Removed per-card left/right swipe on mobile (`MobileDayView.tsx`, `index.css`):** Removed left/right task card swipe and the peek animation so cards never swipe accidentally and **Delete (+ Undo)** stays cleanly inside **Long-Press Multi-Select**. Added unified circular `RoundCheckButton` (`○`) rings to mobile Day cards (matching laptop, Month, and Sheet for 1-tap Done/Reopen) and restored smooth left/right swiping anywhere on the Day view to switch days.
+23. **Full-screen mobile Day swipe, top-bar Light/Dark toggle, Share + OG image, and Keep-style Photo & Quick Link previews:**
+    - **Full-height Day swipe (`MobileDayView.tsx`):** Wrapped Day view in a `flex-1` full-height touch container so swiping left/right anywhere—including empty space below short or empty cards—switches days cleanly. Added a non-repeating `Today` chip in the Day & Month headers only when viewing another day.
+    - **Non-repeating mobile Light/Dark switch (`TaskBoard.tsx`, `MobileDrawer.tsx`):** Replaced the repeating `[12]` Today badge in the mobile top bar with the `☀ Light / 🌙 Dark` button and removed the duplicate theme row from `MobileDrawer`.
+    - **Photo attach & Quick Link + Open Graph preview (`server.ts`, `media.ts`, `linkPreview.ts`, `TaskAttachmentView.tsx`, `TaskBoard.tsx`):** Added compressed local photo attachments with a full-screen tap-to-zoom lightbox, plus a Quick Link input that extracts YouTube thumbnails client-side and fetches `og:image` / `og:title` / `og:site_name` safely via `/api/link-preview` (blocking private/internal addresses), with graceful fallback on static hosts.
+    - **Share SheetToTask & app `og:image` (`index.html`, `public/og-image.jpg`, `MobileDrawer.tsx`, `TaskBoard.tsx`):** Added a **Share SheetToTask** button inside the `☰` drawer (and desktop footer) using Web Share with clipboard fallback, plus `og:image` / `twitter:image` metadata pointing to `/og-image.jpg`.
+24. **Crisp Google Tasks-style `16px` check circle & Title-first card alignment (`RoundCheckButton.tsx`, `MobileDayView.tsx`, `MobileMonthView.tsx`, `MobileSearchOverlay.tsx`, `TaskBoard.tsx`):** Shrunk the `○` circle from `20px` (with a wide `44px` gutter) down to a clean `16px` / `1.5px` ring (`15px` compact) using an invisible extended tap target so thumb tapping stays effortless without visual bulk. Moved task titles up to line 1 aligned directly with `○`, and tucked details, notes, attachments, and `• Tag` / `↻ Repeat` / `📌 Pinned` badges neatly below across mobile and desktop cards.
+25. **GitHub repo & Pages build alignment (`LICENSE`, `README.md`, `public/firebase-config.js`, `public/icon.svg`, `public/pwa-*.png`, `index.html`, `vite.config.ts`, `package.json`, `docs/`):** Preserved the MIT `LICENSE` (`Copyright (c) 2026 Pankaj Kukreti`), `README.md` (`Make it yours` Firebase instructions), `public/firebase-config.js` comments, and original `#4f7cac` blue rounded-square white tick-mark app icon (`icon.svg` + matching `apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`) from `https://github.com/PankajKukreti/SheetToTask`. Configured relative `./` paths + `https://pankajkukreti.github.io/SheetToTask/` Open Graph URLs in `index.html` and `vite.config.ts`, added `build:pages`, and built the clean static `docs/` folder (`docs/assets/index-B0pttt6Y.js`, `docs/assets/index-DcMM5N--.css`).
 
 ## 6. Open points / possible next steps
 

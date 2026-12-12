@@ -94,8 +94,8 @@ export function TaskReport({ tasks, month, today, colorFor, onShowTask }: TaskRe
     ) : null;
 
   return (
-    <section className="grid gap-4">
-      <h2 className="text-lg font-semibold text-[var(--fg)]">
+    <section className="w-full min-w-0 max-w-full overflow-hidden flex flex-col gap-4">
+      <h2 className="text-lg font-semibold text-[var(--fg)] break-words">
         {monthName}: {done} of {items.length} tasks done
       </h2>
 

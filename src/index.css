@@ -3,6 +3,8 @@
 
 /* SheetToTask theme: soft light by default, .dark for dim, .taskboard-darker for darker */
 :root {
+  --default-transition-duration: 500ms;
+  --default-transition-timing-function: ease-in-out;
   --bg: #f4f2ee;
   --panel: #fbfaf7;
   --fg: #2e2d2b;
@@ -48,6 +50,11 @@
   --pri-fg: #101722;
 }
 
+html {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   background-color: var(--bg);
   color: var(--fg);
@@ -56,6 +63,17 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   touch-action: pan-y;
+  max-width: 100%;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .font-display {
@@ -139,20 +157,20 @@ body {
 }
 
 .animate-task-land {
-  animation: taskLand 580ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: taskLand 580ms ease-in-out both;
 }
 
 .animate-drop-slot {
-  animation: dropSlotIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dropSlotIn 500ms ease-in-out both;
   transform-origin: center;
 }
 
 .animate-slide-next {
-  animation: slideDayNext 650ms cubic-bezier(0.45, 0, 0.15, 1) both;
+  animation: slideDayNext 650ms ease-in-out both;
 }
 
 .animate-slide-prev {
-  animation: slideDayPrev 650ms cubic-bezier(0.45, 0, 0.15, 1) both;
+  animation: slideDayPrev 650ms ease-in-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

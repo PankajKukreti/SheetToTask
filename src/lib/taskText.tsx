@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 
 // Task text = title on line 1, then optional notes / links below
@@ -27,13 +28,36 @@ export function extractUrls(text: string): string[] {
   return text.match(/https?:\/\/[^\s]+/gi) || [];
 }
 
+/** Highlights every matching search phrase in warm yellow/bold like Google search. */
+export function highlightMatch(text: string, query: string): ReactNode {
+  const q = query.trim();
+  if (!q || !text) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(re);
+  if (parts.length === 1) return text;
+  const lowerQ = q.toLowerCase();
+  return parts.map((part, idx) =>
+    part.toLowerCase() === lowerQ ? (
+      <mark
+        key={idx}
+        className="bg-[var(--warn)]/35 text-[var(--fg)] font-semibold rounded px-0.5"
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
+
 export function renderDetailWithLinks(detail: string) {
   if (!detail) return null;
   const parts = detail.split(/(https?:\/\/[^\s]+)/g);
   return (
     <p className="mt-1 text-xs text-[var(--mut)] leading-relaxed whitespace-pre-wrap break-words">
       {parts.map((part, i) => {
-        if (/^https?:\/\//i.test(part)) {
+        if (/^https?:\/\/[^\s]+/i.test(part)) {
           return (
             <a
               key={i}
@@ -54,4 +78,5 @@ export function renderDetailWithLinks(detail: string) {
     </p>
   );
 }
+
 

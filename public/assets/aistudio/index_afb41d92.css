@@ -1,0 +1,193 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* SheetToTask theme: soft light by default, .dark for dim, .taskboard-darker for darker */
+:root {
+  --default-transition-duration: 500ms;
+  --default-transition-timing-function: ease-in-out;
+  --bg: #f4f2ee;
+  --panel: #fbfaf7;
+  --fg: #2e2d2b;
+  --mut: #6f6c66;
+  --line: #e2ded6;
+  --ok: #4f8a64;
+  --warn: #b98a32;
+  --bad: #b45f52;
+  --c1: #5f86b5;
+  --c2: #8fa86a;
+  --c3: #c59a5c;
+  --c4: #a87b9c;
+  --c5: #6fa39b;
+  --c6: #c4836a;
+  --c7: #8a8db3;
+  --c8: #a19c94;
+  --tds: #5f86b5;
+  --com: #9a7bb8;
+  --pri-bg: #245796;
+  --pri-fg: #ffffff;
+}
+
+.dark {
+  --bg: #1f2227;
+  --panel: #272b31;
+  --fg: #e4e1da;
+  --mut: #a29e97;
+  --line: #363b42;
+  --ok: #7fb48f;
+  --warn: #d2aa62;
+  --bad: #d08a7e;
+  --c1: #86a6cf;
+  --c2: #a9bf86;
+  --c3: #d6b07a;
+  --c4: #c39ab7;
+  --c5: #8fbcb4;
+  --c6: #d79f88;
+  --c7: #a7a9cc;
+  --c8: #8d8a84;
+  --tds: #86a6cf;
+  --com: #b69bd0;
+  --pri-bg: #86a6cf;
+  --pri-fg: #101722;
+}
+
+html {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  touch-action: pan-y;
+  max-width: 100%;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.font-display {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.font-mono-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.taskboard-darker {
+  --bg: #131314;
+  --panel: #1e1f20;
+  --fg: #e3e3e3;
+  --mut: #9aa0a6;
+  --line: #2d2e30;
+  --ok: #81c995;
+  --warn: #fdd663;
+  --bad: #f28b82;
+  --c1: #a8c7fa;
+  --c2: #81c995;
+  --c3: #fdd663;
+  --c4: #d7aefb;
+  --c5: #78d9ec;
+  --c6: #f28b82;
+  --pri-bg: #a8c7fa;
+  --pri-fg: #041e49;
+}
+
+@keyframes taskLand {
+  0% {
+    transform: scale(0.96);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c1) 45%, transparent);
+  }
+  45% {
+    transform: scale(1.02);
+    box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--c1) 28%, transparent), 0 0 0 2px color-mix(in srgb, var(--c1) 35%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes dropSlotIn {
+  from {
+    opacity: 0;
+    transform: scaleY(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes slideDayNext {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(88px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes slideDayPrev {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(-88px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-task-land {
+  animation: taskLand 580ms ease-in-out both;
+}
+
+.animate-drop-slot {
+  animation: dropSlotIn 500ms ease-in-out both;
+  transform-origin: center;
+}
+
+.animate-slide-next {
+  animation: slideDayNext 650ms ease-in-out both;
+}
+
+.animate-slide-prev {
+  animation: slideDayPrev 650ms ease-in-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-task-land,
+  .animate-drop-slot,
+  .animate-slide-next,
+  .animate-slide-prev {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #2e2d2b !important;
+  }
+}

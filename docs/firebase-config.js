@@ -1,6 +1,5 @@
 /*
   SheetToTask — optional cloud sync.
-
   Leave this as null and tasks stay in the browser on each device (no sign-in).
 
   To sync across your devices with your own free Firebase project:

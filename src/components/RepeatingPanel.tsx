@@ -32,23 +32,28 @@ export function RepeatingPanel({ tasks, today, renderTagBadge, onOpen, onClose }
     .sort((a, b) => (a.next ? a.next.date : '9999').localeCompare(b.next ? b.next.date : '9999'));
 
   return (
-    <section className="rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-4 grid gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--fg)]">
-          <Repeat className="w-4 h-4 text-[var(--c5)]" />
-          Repeating tasks ({rows.length})
+    <section className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-3.5 sm:p-4 flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--fg)] min-w-0 truncate">
+          <Repeat className="w-4 h-4 text-[var(--c5)] shrink-0" />
+          <span className="truncate">Repeating tasks ({rows.length})</span>
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close repeating list" className="p-1.5 rounded-full text-[var(--mut)] hover:text-[var(--fg)] cursor-pointer">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close repeating list"
+          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--fg)] cursor-pointer shrink-0"
+        >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-[var(--mut)]">
+        <p className="text-sm text-[var(--mut)] break-words">
           No repeating tasks yet. In Create, tap <b>↻ Doesn't repeat</b> and pick every month, every 3 months or every year.
         </p>
       ) : (
-        <div className="grid gap-1.5">
+        <div className="flex flex-col gap-2 min-w-0">
           {rows.map(({ list, next, done }) => {
             const first = list[0];
             const title = splitTitleAndDetail(first.text).title;
@@ -60,14 +65,14 @@ export function RepeatingPanel({ tasks, today, renderTagBadge, onOpen, onClose }
                 key={first.repeatId}
                 type="button"
                 onClick={() => onOpen(target)}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-left hover:border-[var(--fg)]/30 cursor-pointer"
+                className="w-full min-w-0 max-w-full overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 py-2.5 text-left hover:border-[var(--fg)]/30 cursor-pointer"
               >
-                <span className="flex items-center gap-2 min-w-0">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full">
                   {renderTagBadge(first.tag)}
-                  <span className="text-sm font-medium text-[var(--fg)] truncate">{title}</span>
+                  <span className="text-sm font-medium text-[var(--fg)] break-words min-w-0">{title}</span>
                   <span className="text-xs text-[var(--mut)] whitespace-nowrap">· {repeatPlan(first.repeatEvery).short}</span>
                 </span>
-                <span className="flex items-center gap-3 text-xs tabular-nums">
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums shrink-0">
                   <span className={late ? 'font-semibold text-[var(--bad)]' : 'text-[var(--fg)]'}>
                     {meta ? `Next: ${meta.dayNum} ${meta.monthShort}${late ? ' · overdue' : ''}` : 'All done'}
                   </span>

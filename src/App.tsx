@@ -15,6 +15,8 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#131314' : '#f4f2ee');
   }, [dark]);
 
   return <TaskBoard dark={dark} onToggleDark={() => setDark((d) => !d)} />;

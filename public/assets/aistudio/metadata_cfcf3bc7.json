@@ -1,0 +1,6 @@
+{
+  "name": "SheetToTask",
+  "description": "Free, simple task planner with 3-day, split, month and report views, repeating tasks, and CSV or calendar import.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
