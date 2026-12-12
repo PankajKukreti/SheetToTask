@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SheetToTask — simple task planner</title>
+    <meta name="description" content="SheetToTask: a free, simple task planner with 3-day, month and report views, monthly repeats, CSV and calendar import. Your tasks stay on your device." />
+    <meta name="claude:search" content="SheetToTask, a simple Google Keep and Calendar style task planner with 3-day, split, month and report views, monthly repeating tasks, overdue strip, and CSV or calendar import. Sample tasks, saved in the browser." />
+    <meta property="og:title" content="SheetToTask" />
+    <meta property="og:description" content="Free, simple task planner. 3-day, month and report views, monthly repeats, CSV & calendar import." />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234f7cac'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <!-- Optional cloud sync: fill in firebase-config.js (see README → Make it yours) -->
+    <script src="./firebase-config.js"></script>
+    <script type="module" crossorigin src="./assets/index-DnDde7Ti.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BhSs5jzs.css">
+  </head>
+  <body>
+    <!-- Soft notice: shown when tasks are saved only in this browser (no Firebase set up). Sticks to the top. -->
+    <style>
+      #local-notice{position:sticky;top:0;z-index:40;height:26px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;
+        font:12px/1 system-ui,-apple-system,'Segoe UI',sans-serif;background:#fbf5e2;color:#6b5b1e;border-bottom:1px solid #efe4bf;
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .dark #local-notice{background:#26231a;color:#cbbd8a;border-bottom-color:#3a3524}
+      #local-notice[hidden]{display:none}
+      body.has-notice header.sticky{top:26px!important}
+    </style>
+    <div id="local-notice" hidden>ⓘ Tasks are saved in this browser only · use Export now and then to keep a copy</div>
+    <script>
+      try {
+        var cfg = window.SHEETTOTASK_FIREBASE;
+        if (!(cfg && cfg.apiKey && cfg.projectId)) {
+          document.getElementById('local-notice').hidden = false;
+          document.body.classList.add('has-notice');
+        }
+      } catch (e) {}
+    </script>
+    <div id="root"></div>
+  </body>
+</html>
