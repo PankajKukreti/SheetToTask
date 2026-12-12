@@ -14,7 +14,7 @@ Add a task in one screen, see your next 3 days at a glance, and check a monthly 
 
 - **3-Day, Split, Month and Report views.** Use the arrows, keyboard ← →, or swipe.
 - **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, notes and a meeting link.
-- **Monthly repeat** for bills and EMIs: 3 months, 6 months or 1 year. Each month is ticked off on its own.
+- **Repeat** for bills, EMIs and birthdays: every month, every 3 months or every year, starting on any date you pick. Each one is ticked off on its own. Tap **↻ Repeating** to see them all with their next date.
 - **Overdue strip:** unticked tasks from earlier days, with one-tap "Move to today".
 - **Drag and drop** tasks between days, Google Keep-style checkboxes, and a "Completed" tray for each day.
 - **Report:** done vs open, overdue, and a donut and bars by tag (Work, Shopping, Utility…).
@@ -86,6 +86,7 @@ src/
     TaskBoard.tsx          main screen: views, drag & drop, Create/Edit screen
     TaskReport.tsx         monthly report
     ImportDialog.tsx       .csv / .ics import with duplicate check
+    RepeatingPanel.tsx     list of all monthly repeats
     SyncButton.tsx         sign in / synced status
   data/
     sampleTasks.ts         demo tasks (dates relative to today)

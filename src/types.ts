@@ -7,8 +7,9 @@ export interface SimpleTaskRow {
   text: string; // Task name + optional detail / meeting link (Column 4 in Sheet)
   order: number;
   repeatId?: string; // Same id on every copy of a monthly repeating task
-  repeatIndex?: number; // 1, 2, 3... which month of the repeat this copy is
-  repeatTotal?: number; // 3, 6 or 12 months
+  repeatIndex?: number; // 1, 2, 3... which copy of the repeat this is
+  repeatTotal?: number; // how many copies were created
+  repeatEvery?: number; // months between copies: 1 = monthly, 3 = every 3 months, 12 = yearly
 }
 
 export type SortMode = 'manual' | 'tag' | 'open';

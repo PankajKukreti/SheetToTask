@@ -19,8 +19,8 @@ const rows: Array<Omit<SimpleTaskRow, 'order'>> = [
   { id: 's-10', date: day(4), done: false, tag: 'Urgent', text: 'Renew vehicle insurance' },
 ];
 
-// A monthly repeating bill, 3 months, to show the ↻ repeat badge
-const bill = Array.from({ length: 3 }, (_, i) => ({
+// A monthly repeating bill (12 months), to show the ↻ repeat badge
+const bill = Array.from({ length: 12 }, (_, i) => ({
   id: `s-bill-${i + 1}`,
   date: addMonthsKeepDay(day(3), i),
   done: false,
@@ -28,7 +28,8 @@ const bill = Array.from({ length: 3 }, (_, i) => ({
   text: 'Pay electricity & internet bill',
   repeatId: 's-r-bill',
   repeatIndex: i + 1,
-  repeatTotal: 3,
+  repeatTotal: 12,
+  repeatEvery: 1,
 }));
 
 export const SAMPLE_TASKS: SimpleTaskRow[] = [...rows, ...bill].map((t) => ({

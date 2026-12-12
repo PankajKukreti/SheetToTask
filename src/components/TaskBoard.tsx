@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { TaskReport } from './TaskReport';
 import { ImportDialog } from './ImportDialog';
 import { SyncButton } from './SyncButton';
+import { RepeatingPanel } from './RepeatingPanel';
 import type { SimpleTaskRow, SortMode } from '../types';
 import { getTagColorVar, PRESET_TAGS } from '../lib/tags';
 import {
   TODAY,
   addDays,
   addMonthsKeepDay,
-  REPEAT_CHOICES,
+  REPEAT_PLANS,
+  repeatPlan,
   shiftMonth,
   formatMonthTitle,
   getMonthGridCells,
@@ -124,7 +126,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const [editorTitle, setEditorTitle] = useState<string>('');
   const [editorLink, setEditorLink] = useState<string>('');
   const [editorNotes, setEditorNotes] = useState<string>('');
-  const [editorRepeatMonths, setEditorRepeatMonths] = useState<number>(0); // 0 = one-time
+  const [editorRepeatEvery, setEditorRepeatEvery] = useState<number>(0); // 0 = one-time, else months between copies
   const [editorRepeatOpen, setEditorRepeatOpen] = useState<boolean>(false);
   const [lastTag, setLastTag] = useState<string>(() => {
     try {
@@ -313,7 +315,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorTitle('');
     setEditorLink('');
     setEditorNotes('');
-    setEditorRepeatMonths(0);
+    setEditorRepeatEvery(0);
     setEditorRepeatOpen(false);
   };
 
@@ -328,7 +330,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorTitle(title);
     setEditorLink(link);
     setEditorNotes(notes);
-    setEditorRepeatMonths(0);
+    setEditorRepeatEvery(0);
     setEditorRepeatOpen(false);
   };
 
@@ -572,11 +574,12 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
     if (editorMode === 'create') {
       const stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-      const total = editorRepeatMonths > 0 ? editorRepeatMonths : 1;
-      const repeatId = editorRepeatMonths > 0 ? 'r-' + stamp : undefined;
+      const plan = editorRepeatEvery > 0 ? repeatPlan(editorRepeatEvery) : null;
+      const total = plan ? plan.count : 1;
+      const repeatId = plan ? 'r-' + stamp : undefined;
       const newRows: SimpleTaskRow[] = [];
       for (let i = 0; i < total; i++) {
-        const date = addMonthsKeepDay(targetDate, i);
+        const date = addMonthsKeepDay(targetDate, i * (plan ? plan.every : 1));
         newRows.push({
           id: 't-' + stamp + (repeatId ? '-' + (i + 1) : ''),
           date,
@@ -584,7 +587,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
           tag: cleanTag || undefined,
           text: combined,
           order: tasks.filter((t) => t.date === date).length + 1,
-          ...(repeatId ? { repeatId, repeatIndex: i + 1, repeatTotal: total } : {}),
+          ...(repeatId && plan ? { repeatId, repeatIndex: i + 1, repeatTotal: total, repeatEvery: plan.every } : {}),
         });
       }
       setTasks((prev) => [...prev, ...newRows]);
@@ -649,6 +652,8 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const clearSampleTasks = () => setTasks((prev) => prev.filter((t) => !t.id.startsWith('s-')));
 
   const [importOpen, setImportOpen] = useState(false);
+  const [showRepeating, setShowRepeating] = useState(false);
+  const repeatingCount = new Set(tasks.filter((t) => t.repeatId).map((t) => t.repeatId)).size;
   const sync = useCloudSync(tasks, setTasks);
 
   const isTagVisible = (task: SimpleTaskRow) => {
@@ -720,7 +725,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     if (!task.repeatId) return null;
     return (
       <span
-        title={`Monthly repeat — month ${task.repeatIndex} of ${task.repeatTotal}`}
+        title={`${repeatPlan(task.repeatEvery).label} — ${task.repeatIndex} of ${task.repeatTotal}`}
         className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded border border-[var(--line)] text-[var(--mut)] tabular-nums"
       >
         <Repeat className="w-3 h-3" />
@@ -1080,6 +1085,21 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                     </button>
                   );
                 })}
+                <span aria-hidden="true" className="w-px h-4 bg-[var(--line)] shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setShowRepeating((v) => !v)}
+                  aria-pressed={showRepeating}
+                  title="See all monthly repeating tasks"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border cursor-pointer whitespace-nowrap shrink-0 ${
+                    showRepeating
+                      ? 'border-[var(--c5)] bg-[var(--c5)]/15 font-semibold text-[var(--fg)]'
+                      : 'border-[var(--line)] bg-[var(--panel)] text-[var(--mut)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  <Repeat className="w-3.5 h-3.5" />
+                  Repeating{repeatingCount > 0 ? ` (${repeatingCount})` : ''}
+                </button>
                 {anyTagHidden && (
                   <button
                     type="button"
@@ -1293,6 +1313,16 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 </table>
               </div>
             </section>
+          )}
+
+          {showRepeating && !showSheetView && (
+            <RepeatingPanel
+              tasks={tasks}
+              today={TODAY}
+              renderTagBadge={renderTagBadge}
+              onOpen={openTaskEditor}
+              onClose={() => setShowRepeating(false)}
+            />
           )}
 
           {/* Sample notice: shows until the sample tasks are cleared */}
@@ -2396,28 +2426,10 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   );
                 })()}
 
-                {editorMode === 'create' && (
-                  <button
-                    type="button"
-                    onClick={() => setEditorRepeatOpen((v) => !v)}
-                    aria-expanded={editorRepeatOpen}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border cursor-pointer ${
-                      editorRepeatMonths > 0
-                        ? 'border-[var(--c5)] bg-[var(--c5)]/15 font-semibold text-[var(--fg)]'
-                        : 'border-dashed border-[var(--line)] text-[var(--mut)] hover:text-[var(--fg)]'
-                    }`}
-                  >
-                    <Repeat className="w-4 h-4" />
-                    {editorRepeatMonths > 0
-                      ? `Monthly · ${editorRepeatMonths === 12 ? '1 year' : editorRepeatMonths + ' months'}`
-                      : "Doesn't repeat"}
-                  </button>
-                )}
-
                 {editorMode === 'edit' && editingTask?.repeatId && (
                   <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--line)] text-[var(--mut)]">
                     <Repeat className="w-4 h-4" />
-                    Month {editingTask.repeatIndex} of {editingTask.repeatTotal}
+                    {repeatPlan(editingTask.repeatEvery).short} · {editingTask.repeatIndex} of {editingTask.repeatTotal}
                   </span>
                 )}
 
@@ -2434,40 +2446,100 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 )}
               </div>
 
-              {editorMode === 'create' && editorRepeatOpen && (
-                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-                  <span className="text-[var(--mut)]">Repeat on day {Number(editorDate.slice(8, 10))} of every month for</span>
-                  {[0, ...REPEAT_CHOICES].map((n) => {
-                    const selected = editorRepeatMonths === n;
-                    return (
+              {/* Repeat: its own row under the date, left-aligned grey box so it's easy to spot */}
+              {editorMode === 'create' && (() => {
+                const plan = editorRepeatEvery > 0 ? repeatPlan(editorRepeatEvery) : null;
+                const start = editorDate || TODAY;
+                const startMeta = formatDayHeader(start);
+                const last = plan ? addMonthsKeepDay(start, (plan.count - 1) * plan.every) : start;
+                const lastMeta = formatDayHeader(last);
+                return (
+                  <div className="grid gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
                       <button
-                        key={n}
                         type="button"
-                        onClick={() => {
-                          setEditorRepeatMonths(n);
-                          setEditorRepeatOpen(false);
-                        }}
-                        className={`px-3 py-1.5 rounded-lg border cursor-pointer ${
-                          selected
+                        onClick={() => setEditorRepeatOpen((v) => !v)}
+                        aria-expanded={editorRepeatOpen}
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border cursor-pointer ${
+                          plan
                             ? 'border-[var(--c5)] bg-[var(--c5)]/15 font-semibold text-[var(--fg)]'
-                            : 'border-[var(--line)] bg-[var(--bg)] text-[var(--mut)] hover:text-[var(--fg)]'
+                            : 'border-[var(--line)] bg-[var(--panel)] text-[var(--mut)] hover:text-[var(--fg)]'
                         }`}
                       >
-                        {n === 0 ? "Don't repeat" : n === 12 ? '1 year' : `${n} months`}
+                        <Repeat className="w-4 h-4" />
+                        {plan ? `${plan.label} · from ${startMeta.dayNum} ${startMeta.monthShort}` : "Doesn't repeat"}
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${editorRepeatOpen ? 'rotate-180' : ''}`} />
                       </button>
-                    );
-                  })}
-                </div>
-              )}
+                      {plan && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditorRepeatEvery(0);
+                            setEditorRepeatOpen(false);
+                          }}
+                          aria-label="Stop repeating"
+                          title="Make it a one-time task"
+                          className="p-2 rounded-lg text-[var(--mut)] hover:text-[var(--fg)] hover:bg-[var(--panel)] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
 
-              {editorMode === 'create' && editorRepeatMonths > 0 && !editorRepeatOpen && editorDate && (
-                <p className="text-xs text-[var(--mut)]">
-                  Adds {editorRepeatMonths} tasks: {formatDayHeader(editorDate).dayNum} {formatDayHeader(editorDate).monthShort} →{' '}
-                  {formatDayHeader(addMonthsKeepDay(editorDate, editorRepeatMonths - 1)).dayNum}{' '}
-                  {formatDayHeader(addMonthsKeepDay(editorDate, editorRepeatMonths - 1)).monthShort}{' '}
-                  {addMonthsKeepDay(editorDate, editorRepeatMonths - 1).slice(0, 4)}
-                </p>
-              )}
+                    {editorRepeatOpen && (
+                      <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3">
+                        {REPEAT_PLANS.map((p) => {
+                          const selected = editorRepeatEvery === p.every;
+                          return (
+                            <button
+                              key={p.every}
+                              type="button"
+                              onClick={() => setEditorRepeatEvery(p.every)}
+                              className={`px-3 py-1.5 rounded-lg border cursor-pointer ${
+                                selected
+                                  ? 'border-[var(--c5)] bg-[var(--c5)]/15 font-semibold text-[var(--fg)]'
+                                  : 'border-[var(--line)] bg-[var(--bg)] text-[var(--mut)] hover:text-[var(--fg)]'
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                        <span aria-hidden="true" className="w-px h-5 bg-[var(--line)] mx-1" />
+                        <label className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer">
+                          <Calendar className="w-4 h-4 text-[var(--mut)]" />
+                          <span>
+                            Starts {startMeta.dayNum} {startMeta.monthShort} {start.slice(0, 4)}
+                          </span>
+                          <input
+                            type="date"
+                            value={start}
+                            onChange={(e) => e.target.value && setEditorDate(e.target.value)}
+                            aria-label="Repeat starts on"
+                            className="absolute inset-0 opacity-0 cursor-pointer"
+                          />
+                        </label>
+                        {plan && (
+                          <button
+                            type="button"
+                            onClick={() => setEditorRepeatOpen(false)}
+                            className="ml-auto px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] font-semibold cursor-pointer"
+                          >
+                            Done
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {plan && (
+                      <p className="text-xs text-[var(--mut)]">
+                        Adds {plan.count} tasks: {startMeta.dayNum} {startMeta.monthShort} {start.slice(0, 4)} → {lastMeta.dayNum}{' '}
+                        {lastMeta.monthShort} {last.slice(0, 4)}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Spacious Task-First Editor Body (1. Tag -> 2. Description -> 3. Meeting Link) */}

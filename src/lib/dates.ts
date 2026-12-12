@@ -24,7 +24,16 @@ export function addMonthsKeepDay(isoDate: string, delta: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export const REPEAT_CHOICES = [3, 6, 12] as const;
+/** Repeat plans: how often, and how many copies are created ahead (about 1 year; birthdays 5 years). */
+export const REPEAT_PLANS = [
+  { every: 1, label: 'Every month', short: 'Monthly', count: 12 },
+  { every: 3, label: 'Every 3 months', short: 'Every 3 months', count: 4 },
+  { every: 12, label: 'Every year', short: 'Yearly', count: 5 },
+] as const;
+
+export function repeatPlan(every?: number) {
+  return REPEAT_PLANS.find((p) => p.every === (every || 1)) || REPEAT_PLANS[0];
+}
 
 export function shiftMonth(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number);

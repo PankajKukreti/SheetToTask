@@ -1,4 +1,5 @@
 import type { SimpleTaskRow, SortMode } from '../types';
+import { repeatPlan } from './dates';
 
 // CSV export (opens in Excel / Google Sheets) and list sorting
 export function buildFourColumnCsv(rows: SimpleTaskRow[]): string {
@@ -11,7 +12,7 @@ export function buildFourColumnCsv(rows: SimpleTaskRow[]): string {
   );
   const lines = [['Date', 'Done', 'Tag', 'Task & Detail', 'Repeat'].join(',')];
   sorted.forEach((r) => {
-    const repeat = r.repeatId ? `Monthly ${r.repeatIndex}/${r.repeatTotal} #${r.repeatId}` : 'One-time';
+    const repeat = r.repeatId ? `${repeatPlan(r.repeatEvery).short} ${r.repeatIndex}/${r.repeatTotal} #${r.repeatId}` : 'One-time';
     lines.push([esc(r.date), r.done ? 'TRUE' : 'FALSE', esc(r.tag || ''), esc(r.text), esc(repeat)].join(','));
   });
   return lines.join('\n');
