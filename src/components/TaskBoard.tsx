@@ -251,7 +251,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     if (editorMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) return;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if ((e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         openCreateScreenRef.current();
@@ -290,9 +290,26 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   selectedDateRef.current = selectedDate;
 
   // Tags that have at least one task (the filter bar shows only these)
+  // Open tasks per tag (done tasks are not counted); a repeating task counts once
+  const openTagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    const seenRepeat = new Set<string>();
+    tasks.forEach((t) => {
+      const clean = (t.tag || '').trim();
+      if (!clean || t.done) return;
+      if (t.repeatId) {
+        if (seenRepeat.has(t.repeatId) || t.repeatEnded) return;
+        seenRepeat.add(t.repeatId);
+      }
+      counts.set(clean.toLowerCase(), (counts.get(clean.toLowerCase()) || 0) + 1);
+    });
+    return counts;
+  }, [tasks]);
+
   const usedTags = useMemo(() => {
     const map = new Map<string, string>();
     tasks.forEach((t) => {
+      if (t.done) return;
       const clean = (t.tag || '').trim();
       if (clean && !map.has(clean.toLowerCase())) map.set(clean.toLowerCase(), clean);
     });
@@ -316,11 +333,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     return Array.from(map.values());
   }, [tasks]);
 
-  const flashDroppedCard = (id: string) => {
+  const flashDroppedCard = (id: string, ms = 620) => {
     setJustDroppedId(id);
     window.setTimeout(() => {
       setJustDroppedId((cur) => (cur === id ? null : cur));
-    }, 620);
+    }, ms);
   };
 
   const moveTask = (taskId: string, targetDate: string, targetIndex?: number) => {
@@ -689,6 +706,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
         const date = plan ? repeatDate(targetDate, plan.every, i) : targetDate;
         rows.push({
           id: 't-' + stamp + (repeatId ? '-' + (i + 1) : ''),
+          created: Date.now(),
           date,
           done: i === 0 ? finalDone : false,
           tag: cleanTag || undefined,
@@ -806,13 +824,26 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   };
 
   const sampleCount = tasks.filter((t) => t.id.startsWith('s-')).length;
-  const clearSampleTasks = () => setTasks((prev) => prev.filter((t) => !t.id.startsWith('s-')));
+  const [sampleJustCleared, setSampleJustCleared] = useState(false);
+  const clearSampleTasks = () => {
+    setTasks((prev) => prev.filter((t) => !t.id.startsWith('s-')));
+    setSampleJustCleared(true);
+  };
+  // Bring the sample tasks back (your own tasks are never touched)
+  const showSampleTasks = () => {
+    setTasks((prev) => {
+      const have = new Set(prev.map((t) => t.id));
+      return [...prev, ...SAMPLE_TASKS.filter((t) => !have.has(t.id))];
+    });
+    setSampleJustCleared(false);
+  };
 
   const [importOpen, setImportOpen] = useState(false);
   const [showRepeating, setShowRepeating] = useState(false);
   const SHEET_PAGE = 15;
   const [sheetLimit, setSheetLimit] = useState(SHEET_PAGE);
   const [searchShowAll, setSearchShowAll] = useState(false);
+  const [sheetSort, setSheetSort] = useState<'date' | 'name' | 'created' | 'tag'>('date');
   const repeatingCount = new Set(tasks.filter((t) => t.repeatId).map((t) => t.repeatId)).size;
   const sync = useCloudSync(tasks, setTasks);
 
@@ -869,8 +900,32 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setSheetLimit(15);
     setSearchShowAll(false);
   }, [searchQuery]);
-  const sheetRowsAll = searchQuery.trim() ? searchResults : sortedSheetRows;
+  // Sheet view: one-time tasks (sorted, 15 at a time) + one row per repeating task
+  const createdAt = (t: SimpleTaskRow) => t.created ?? (Number(t.id.split('-')[1]) || 0);
+  const sheetCompare = (a: SimpleTaskRow, b: SimpleTaskRow) => {
+    const ta = splitTitleAndDetail(a.text).title.toLowerCase();
+    const tb = splitTitleAndDetail(b.text).title.toLowerCase();
+    if (sheetSort === 'name') return ta.localeCompare(tb) || a.date.localeCompare(b.date);
+    if (sheetSort === 'created') return createdAt(b) - createdAt(a) || a.date.localeCompare(b.date);
+    if (sheetSort === 'tag')
+      return (a.tag || '~').toLowerCase().localeCompare((b.tag || '~').toLowerCase()) || a.date.localeCompare(b.date);
+    return a.date.localeCompare(b.date) || Number(a.done) - Number(b.done) || a.order - b.order;
+  };
+  const sheetBase = searchQuery.trim() ? searchResults : tasks.filter(isTagVisible);
+  const sheetRowsAll = sheetBase.filter((t) => !t.repeatId).sort(sheetCompare);
   const sheetRows = sheetRowsAll.slice(0, sheetLimit);
+  const sheetRepeatRows = (() => {
+    const groups = new Map<string, SimpleTaskRow[]>();
+    sheetBase.forEach((t) => {
+      if (t.repeatId) groups.set(t.repeatId, [...(groups.get(t.repeatId) || []), t]);
+    });
+    return [...groups.values()]
+      .map((list) => {
+        const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
+        return sorted.find((t) => !t.done && t.date >= TODAY) || sorted[sorted.length - 1];
+      })
+      .sort(sheetCompare);
+  })();
   const shownSearch = searchShowAll ? searchResults : searchResults.slice(0, 5);
 
   const isDraggingAny = activeDrag !== null;
@@ -898,6 +953,63 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     : keepActiveTasks;
   const isKeepPanelHovered = isDraggingAny && viewMode === 'split' && dropTarget?.date === selectedDate;
   const keepCompletedExpanded = showCompletedByDay[keepShowAllDates ? '__ALL__' : selectedDate] !== false; // open by default
+
+  // From the Report: go to the task's day and highlight it (does not open it)
+  const showTaskOnBoard = (task: SimpleTaskRow) => {
+    setHiddenTags({});
+    jumpToDate(task.date, '3day');
+    window.setTimeout(() => {
+      document.querySelector(`[data-task-id="${task.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      flashDroppedCard(task.id, 2000);
+    }, 120);
+  };
+
+  // Month & Split calendars: mouse wheel / swipe / ‹ › change the month (like the 3-day view)
+  const monthWheelLockRef = useRef(0);
+  const monthNavProps = {
+    onWheel: (e: React.WheelEvent) => {
+      if (isDraggingAny) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(delta) < 30 || Date.now() < monthWheelLockRef.current) return;
+      monthWheelLockRef.current = Date.now() + 650;
+      setMonthCursor((m) => shiftMonth(m, delta > 0 ? 1 : -1));
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0];
+      if (t) touchSwipeStartRef.current = { x: t.clientX, y: t.clientY };
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const start = touchSwipeStartRef.current;
+      touchSwipeStartRef.current = null;
+      const t = e.changedTouches[0];
+      if (!start || !t || isDraggingAny) return;
+      const dx = t.clientX - start.x;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(t.clientY - start.y) * 1.25) {
+        setMonthCursor((m) => shiftMonth(m, dx < 0 ? 1 : -1));
+      }
+    },
+  };
+  const renderMonthBar = () => (
+    <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--line)] shrink-0">
+      <button
+        type="button"
+        onClick={() => setMonthCursor((m) => shiftMonth(m, -1))}
+        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-full border border-[var(--line)] bg-[var(--bg)] hover:border-[var(--pri-bg)] hover:text-[var(--pri-bg)] cursor-pointer"
+      >
+        <ChevronLeft className="w-3.5 h-3.5" />
+        {formatMonthTitle(shiftMonth(monthCursor, -1))}
+      </button>
+      <span className="text-sm font-semibold">{formatMonthTitle(monthCursor)}</span>
+      <button
+        type="button"
+        onClick={() => setMonthCursor((m) => shiftMonth(m, 1))}
+        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-full border border-[var(--line)] bg-[var(--bg)] hover:border-[var(--pri-bg)] hover:text-[var(--pri-bg)] cursor-pointer"
+      >
+        {formatMonthTitle(shiftMonth(monthCursor, 1))}
+        <ChevronRight className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
 
   const renderRepeatBadge = (task: SimpleTaskRow) => {
     if (!task.repeatId) return null;
@@ -1273,6 +1385,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       <span className={checked ? 'text-[var(--fg)]' : 'text-[var(--mut)] line-through'}>
                         {tName}
                       </span>
+                      <span className="tabular-nums text-[var(--mut)]">{openTagCounts.get(tName.toLowerCase()) || ''}</span>
                     </button>
                   );
                 })}
@@ -1418,124 +1531,158 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
             </section>
           )}
 
-          {/* ======================== FULL SHEET LIST VIEW (NO BOARD BELOW) ======================== */}
-          {showSheetView && (
-            <section className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[var(--line)] bg-[var(--panel)] overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--line)] shrink-0">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-sm sm:text-base font-semibold">
-                    4-Column Task Sheet
-                  </h2>
-                  <span className="text-xs text-[var(--mut)] tabular-nums">
-                    {(searchQuery.trim() ? searchResults : sortedSheetRows).length} rows · Date · Done · Tag · Task &amp; Detail
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSheetView(false)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--pri-bg)] hover:text-[var(--pri-bg)] cursor-pointer"
+          {/* ======================== SHEET VIEW (table of all tasks) ======================== */}
+          {showSheetView && (() => {
+            const renderRow = (row: SimpleTaskRow, isRepeat: boolean) => {
+              const { title, detail } = splitTitleAndDetail(row.text);
+              const meta = formatDayHeader(row.date);
+              return (
+                <tr
+                  key={row.id}
+                  onClick={() => openTaskEditor(row)}
+                  className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--c1)]/10 cursor-pointer"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back to {viewMode === '3day' ? '3-Day' : viewMode === 'split' ? 'Split' : viewMode === 'report' ? 'Report' : 'Month'}</span>
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-auto">
-                <table className="w-full text-[13px] border-collapse tabular-nums">
-                  <thead className="sticky top-0 z-10 bg-[var(--panel)] border-b border-[var(--line)]">
-                    <tr className="text-[var(--mut)]">
-                      <th className="py-2.5 px-3.5 text-left font-medium w-40">Date</th>
-                      <th className="py-2.5 px-3 text-left font-medium w-24">Done</th>
-                      <th className="py-2.5 px-3 text-left font-medium w-36">Tag</th>
-                      <th className="py-2.5 px-3 text-left font-medium">Task &amp; Detail</th>
-                      <th className="py-2.5 px-3.5 text-right font-medium w-20">Day</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sheetRows.map((row) => (
-                      <tr key={row.id} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--bg)]/45">
-                        <td className="py-2 px-3.5 whitespace-nowrap">
-                          <input
-                            type="date"
-                            value={row.date}
-                            onChange={(e) => moveTask(row.id, e.target.value)}
-                            className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] font-mono-num"
-                          />
-                        </td>
-                        <td className="py-2 px-3">
-                          <label className="inline-flex items-center gap-1.5 text-xs font-mono-num cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={row.done}
-                              onChange={() => toggleDone(row.id)}
-                              className="w-4 h-4 accent-[var(--ok)] cursor-pointer"
-                            />
-                            <span>{row.done ? 'TRUE' : 'FALSE'}</span>
-                          </label>
-                        </td>
-                        <td className="py-2 px-3">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span
-                              aria-hidden="true"
-                              style={{ backgroundColor: `var(${getTagColorVar(row.tag)})` }}
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                            />
-                            <input
-                              type="text"
-                              list="studio-tag-options"
-                              value={row.tag || ''}
-                              onChange={(e) => updateTaskTag(row.id, e.target.value)}
-                              placeholder="No tag"
-                              style={{ borderColor: row.tag ? `color-mix(in srgb, var(${getTagColorVar(row.tag)}) 55%, var(--line))` : undefined }}
-                              className="w-28 px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)]"
-                            />
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 text-xs sm:text-[13px] min-w-[220px]">
-                          <button
-                            type="button"
-                            onClick={() => openTaskEditor(row)}
-                            className={`text-left hover:underline cursor-pointer ${row.done ? 'line-through opacity-60' : ''}`}
-                          >
-                            {row.text.replace(/\n/g, ' · ')}
-                          </button>
-                        </td>
-                        <td className="py-2 px-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => jumpToDate(row.date)}
-                            className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-[var(--line)] bg-[var(--bg)] hover:border-[var(--pri-bg)] hover:text-[var(--pri-bg)] cursor-pointer"
-                          >
-                            Open
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {(searchQuery.trim() ? searchResults : sortedSheetRows).length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="py-10 text-center text-xs text-[var(--mut)]">
-                          No tasks match your current filters.
-                        </td>
-                      </tr>
+                  <td className="py-2 px-3.5 whitespace-nowrap text-xs" onClick={(e) => isRepeat || e.stopPropagation()}>
+                    {isRepeat ? (
+                      <span className="grid">
+                        <span className="text-[var(--fg)]">Next: {meta.dayNum} {meta.monthShort}</span>
+                        <span className="text-[11px] text-[var(--mut)]">↻ {repeatPlan(row.repeatEvery).short}</span>
+                      </span>
+                    ) : (
+                      <input
+                        type="date"
+                        value={row.date}
+                        onChange={(e) => e.target.value && moveTask(row.id, e.target.value)}
+                        aria-label="Change date"
+                        className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] font-mono-num"
+                      />
                     )}
-                  </tbody>
-                </table>
-              </div>
-              {sheetRowsAll.length > sheetRows.length && (
-                <div className="flex items-center justify-center gap-3 py-3 text-xs">
-                  <span className="text-[var(--mut)]">
-                    Showing {sheetRows.length} of {sheetRowsAll.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSheetLimit((n) => n + SHEET_PAGE)}
-                    className="px-4 py-1.5 font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
+                  </td>
+                  <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
+                    <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={row.done}
+                        onChange={() => toggleDone(row.id)}
+                        className="w-4 h-4 accent-[var(--ok)] cursor-pointer"
+                      />
+                      <span className={row.done ? 'text-[var(--ok)] font-medium' : 'text-[var(--fg)]'}>{row.done ? 'Done' : 'Open'}</span>
+                    </label>
+                  </td>
+                  <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: `var(${getTagColorVar(row.tag)})` }}
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                      />
+                      <select
+                        value={row.tag || ''}
+                        onChange={(e) => updateTaskTag(row.id, e.target.value)}
+                        aria-label="Change tag"
+                        className="px-2 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer"
+                      >
+                        <option value="">No tag</option>
+                        {availableTags.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </td>
+                  <td className="py-2 px-3 text-xs sm:text-[13px] min-w-[220px]">
+                    <span className={`font-medium ${row.done ? 'line-through text-[var(--mut)]' : 'text-[var(--fg)]'}`}>{title}</span>
+                    {detail && <span className="text-[var(--mut)]"> · {detail.replace(/\n/g, ' · ')}</span>}
+                    {row.note && <span className="block text-[11px] text-[var(--fg)]/80">📝 {row.note}</span>}
+                  </td>
+                </tr>
+              );
+            };
+            return (
+              <section className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[var(--line)] bg-[var(--panel)] overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--line)] shrink-0">
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-sm sm:text-base font-semibold">Task Sheet</h2>
+                    <span className="text-xs text-[var(--mut)] tabular-nums">
+                      {sheetRowsAll.length} tasks{sheetRepeatRows.length > 0 ? ` · ${sheetRepeatRows.length} repeating` : ''} · tap a row to open it
+                    </span>
+                  </div>
+                  <select
+                    value={sheetSort}
+                    onChange={(e) => setSheetSort(e.target.value as typeof sheetSort)}
+                    aria-label="Sort the sheet"
+                    className="px-3 py-1.5 text-xs rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer"
                   >
-                    Show more
-                  </button>
+                    <option value="date">Sort: Date</option>
+                    <option value="name">Sort: Name (A–Z)</option>
+                    <option value="created">Sort: Newest added</option>
+                    <option value="tag">Sort: Tag</option>
+                  </select>
                 </div>
-              )}
-            </section>
-          )}
+                <div className="flex-1 min-h-0 overflow-auto">
+                  <table className="w-full text-[13px] border-collapse tabular-nums table-fixed">
+                    <colgroup>
+                      <col className="w-40" />
+                      <col className="w-24" />
+                      <col className="w-40" />
+                      <col />
+                    </colgroup>
+                    <thead className="sticky top-0 z-10 bg-[var(--panel)] border-b border-[var(--line)]">
+                      <tr className="text-[var(--mut)]">
+                        <th className="py-2.5 px-3.5 text-left font-medium w-40">Date</th>
+                        <th className="py-2.5 px-3 text-left font-medium w-24">Status</th>
+                        <th className="py-2.5 px-3 text-left font-medium w-40">Tag</th>
+                        <th className="py-2.5 px-3 text-left font-medium">Task</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sheetRows.map((row) => renderRow(row, false))}
+                      {sheetRowsAll.length === 0 && sheetRepeatRows.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-10 text-center text-xs text-[var(--mut)]">
+                            No tasks match your current filters.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                  {sheetRowsAll.length > sheetRows.length && (
+                    <div className="flex items-center justify-center gap-3 py-3 text-xs">
+                      <span className="text-[var(--mut)]">
+                        Showing {sheetRows.length} of {sheetRowsAll.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSheetLimit((n) => n + SHEET_PAGE)}
+                        className="px-4 py-1.5 font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
+                      >
+                        Show more
+                      </button>
+                    </div>
+                  )}
+                  {sheetRepeatRows.length > 0 && (
+                    <>
+                      <div className="flex items-center gap-2 px-4 pt-4 pb-1 text-[11px] font-medium text-[var(--mut)]">
+                        <Repeat className="w-3 h-3" />
+                        Repeating ({sheetRepeatRows.length}) · one row each
+                        <span className="flex-1 h-px bg-[var(--line)]" />
+                      </div>
+                      <table className="w-full text-[13px] border-collapse tabular-nums table-fixed">
+                        <colgroup>
+                          <col className="w-40" />
+                          <col className="w-24" />
+                          <col className="w-40" />
+                          <col />
+                        </colgroup>
+                        <tbody>{sheetRepeatRows.map((row) => renderRow(row, true))}</tbody>
+                      </table>
+                    </>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
 
           {showRepeating && !showSheetView && (
             <RepeatingPanel
@@ -1551,7 +1698,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
           {sampleCount > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-4 py-2.5 text-sm">
               <span className="text-[var(--mut)]">
-                These are <b className="text-[var(--fg)]">{sampleCount} sample tasks</b> to show how it works.
+                Tasks starting with <b className="text-[var(--fg)]">Sample ·</b> are examples to show how it works.
               </span>
               <button
                 type="button"
@@ -1560,6 +1707,20 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               >
                 Clear sample tasks
               </button>
+            </div>
+          )}
+
+          {sampleCount === 0 && sampleJustCleared && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-4 py-2.5 text-sm">
+              <span className="text-[var(--mut)]">Sample tasks removed. Your own tasks are untouched.</span>
+              <span className="flex gap-2">
+                <button type="button" onClick={showSampleTasks} className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer">
+                  Undo
+                </button>
+                <button type="button" onClick={() => setSampleJustCleared(false)} aria-label="Close" className="px-2 py-1.5 text-xs text-[var(--mut)] cursor-pointer">
+                  ✕
+                </button>
+              </span>
             </div>
           )}
 
@@ -1587,7 +1748,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
           )}
 
           {!showSheetView && viewMode === 'report' && (
-            <TaskReport tasks={tasks} month={monthCursor} today={TODAY} colorFor={getTagColorVar} />
+            <TaskReport tasks={tasks} month={monthCursor} today={TODAY} colorFor={getTagColorVar} onShowTask={showTaskOnBoard} />
           )}
 
           {/* ======================== VIEW 1: SPLIT WORKSPACE (KEEP PANEL + GOOGLE-CLEAN CALENDAR) ======================== */}
@@ -1828,7 +1989,8 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               </section>
 
               {/* Google Calendar-Style Clean Borderless Dot Month Grid */}
-              <section className="order-1 xl:order-2 w-full xl:h-full rounded-2xl border border-[var(--line)] bg-[var(--panel)] overflow-hidden flex flex-col">
+              <section {...monthNavProps} className="order-1 xl:order-2 w-full xl:h-full rounded-2xl border border-[var(--line)] bg-[var(--panel)] overflow-hidden flex flex-col">
+                {renderMonthBar()}
                 <div className="grid grid-cols-7 border-b border-[var(--line)] shrink-0">
                   {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((wd) => (
                     <div
@@ -2141,6 +2303,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                               ref={(el) => {
                                 cardRefs.current[task.id] = el;
                               }}
+                              data-task-id={task.id}
                               onPointerDown={(e) => startPointerTracking(e, task)}
                               className={`group rounded-xl border p-2.5 transition-all duration-150 cursor-pointer sm:cursor-grab sm:active:cursor-grabbing ${
                                 isDraggingAny
@@ -2241,8 +2404,13 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                           return (
                             <div
                               key={task.id}
+                              data-task-id={task.id}
                               onClick={() => openTaskEditor(task)}
-                              className="group flex items-start gap-2 rounded-lg border border-[var(--line)]/70 bg-[var(--bg)]/35 p-2 cursor-pointer hover:border-[var(--fg)]/30"
+                              className={`group flex items-start gap-2 rounded-lg border p-2 cursor-pointer hover:border-[var(--fg)]/30 ${
+                                justDroppedId === task.id
+                                  ? 'animate-task-land border-[var(--c1)] bg-[var(--c1)]/10'
+                                  : 'border-[var(--line)]/70 bg-[var(--bg)]/35'
+                              }`}
                             >
                               <input
                                 type="checkbox"
@@ -2341,10 +2509,12 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
           {/* ======================== VIEW 3: FULL GOOGLE-CLEAN MONTH CALENDAR ======================== */}
           {!showSheetView && viewMode === 'month' && (
             <div
+              {...monthNavProps}
               className={`w-full flex-1 flex flex-col rounded-2xl border border-[var(--line)] bg-[var(--panel)] overflow-hidden transition-all duration-200 ${
                 isDraggingAny ? 'relative z-40' : ''
               }`}
             >
+              {renderMonthBar()}
               <div className="grid grid-cols-7 border-b border-[var(--line)] shrink-0">
                 {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((wd) => (
                   <div
@@ -2534,6 +2704,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
         >
           Make it yours
         </a>
+        {sampleCount === 0 && (
+          <>
+            {' '}·{' '}
+            <button type="button" onClick={showSampleTasks} className="underline underline-offset-2 hover:text-[var(--fg)] cursor-pointer">
+              Show sample tasks
+            </button>
+          </>
+        )}
       </footer>
 
       {importOpen && (

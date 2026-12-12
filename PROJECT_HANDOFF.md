@@ -12,7 +12,7 @@
 - **Live app:** https://pankajkukreti.github.io/SheetToTask/
 - **Repo:** https://github.com/PankajKukreti/SheetToTask (Public, MIT)
 - **Test link (Claude artifact):** https://claude.ai/artifact/M8r9na7nfoK9QbN846sYYS
-- **Latest build files** in `docs/assets/`: `index-Bb08_iw3.js`, `index-8wuBqquM.css` (delete any others)
+- **Latest build files** in `docs/assets/`: `index-DnDde7Ti.js`, `index-BhSs5jzs.css` (delete any others)
 - **Owner:** Pankaj Kukreti (https://pankajkukreti.com/)
 
 ## 2. What the app is
@@ -67,6 +67,7 @@ sample-import.csv          example file for Import
 | `repeatEvery` | 0 = daily · 1 = monthly · 3 = every 3 months · 12 = yearly |
 | `repeatEnded` | daily repeat stopped (no more top-ups) |
 | `note` | what happened (shown on the card and in the Report) |
+| `created` | when it was added (ms), for "Sort: Newest added" |
 
 ### Browser storage keys
 `sheettotask.tasks.v1` · `sheettotask.theme` · `sheettotask.lastTag` · `sheettotask.syncNoteSeen`
@@ -94,6 +95,7 @@ sample-import.csv          example file for Import
 12. **Decided not to** add SheetToTask into the Job Finder Apps Script for now.
 13. **Feedback round (14 points):** name/Today → home with today in the middle; tag colours in Sheet view; Light/Dark switch with label, following the device; divider before Report; repeating separator + new tasks on top; tags bar shows used tags only, tap = show only that tag; done tasks always visible struck through, one-tap un-tick, columns scroll; Description + new **Note** field (shown in Report); done-task editing (auto un-tick + ask on save); repeating edits ask "This entry only / All entries"; **Delete task** with warning (all entries for repeats); year shown as '27; Sheet view 15 rows + Show more; search top 5.
 14. **Google sign-in kept for the future** (keep the app simple).
+15. **Second feedback round:** tags bar counts open tasks only; month & split views get a month bar + wheel/swipe (and arrow keys now work after clicking a button); Report counts each repeating task once + "Repeating tasks" card; Report notes show a bold date + tag and jump-and-highlight the task; Sheet view rebuilt (Open/Done, tag dropdown, click row to open, Sort menu, one row per repeating task, no Open / Back buttons); sample tasks named "Sample · …" with Undo and "Show sample tasks"; rule added: every change updates RULES.md + PROJECT_HANDOFF.md.
 
 ## 6. Open points / possible next steps
 

@@ -11,6 +11,7 @@ export interface SimpleTaskRow {
   repeatTotal?: number; // how many copies were created
   repeatEvery?: number; // months between copies: 0 = every day, 1 = monthly, 3 = every 3 months, 12 = yearly
   repeatEnded?: boolean; // set when a daily repeat is stopped, so it stops rolling forward
+  created?: number; // when it was added (ms), for "Sort: Newest added"
   note?: string; // what happened, e.g. "Client replied: not needed" (shown in Report)
 }
 

@@ -15,6 +15,7 @@ Read this before changing anything. If a change breaks a rule, ask first.
 4. **After every change:** update the test link and give a fresh `SheetToTask.zip`.
 5. **When uploading to GitHub:** name which old files in `docs/assets/` to delete. Keep only the newest `index-….js` and `index-….css`.
 6. **Give complete files** ready to upload, never code snippets to paste in by hand.
+7. **Every change updates `PROJECT_HANDOFF.md` and `RULES.md`** (this rule book), in the same zip, every time.
 
 ---
 
@@ -69,12 +70,18 @@ Read this before changing anything. If a change breaks a rule, ask first.
 | 5.7 | **Home:** clicking the **SheetToTask** name or **Today** → 3-Day view with **today in the middle** (yesterday · today · tomorrow). |
 | 5.8 | **Each day column, in order:** new one-time tasks (newest on top) → "↻ Repeating" line → repeating tasks → "Done (N)" line → done tasks, struck through, description in small light text, note 📝. **One tap** on the box un-ticks. The column scrolls inside itself, so busy days keep the screen the same size. **+ Add task** stays at the bottom. |
 | 5.9 | **Tags bar** shows only tags that have tasks. **Tap a tag = show only that tag; tap again = show all.** All tags stay available in Create. |
-| 5.10 | **Sheet view** shows the tag's colour dot (same colours as the board) and 15 rows at a time + **Show more**. |
+| 5.10 | **Sheet view** shows the tag's colour dot (same colours as the board) and 15 rows at a time + **Show more**. (See 5.18.) |
 | 5.11 | **Search:** top 5 matches + "Show all N". Searches title, description, tag, date and notes. No "smart" suggestions. |
 | 5.12 | **Another year** is shown short: "5 Jan '27". |
+| 5.14 | **Tags bar counts open tasks only** (done tasks don't count; a repeating task counts once), e.g. "Work 3". A tag with no open tasks is hidden. |
+| 5.15 | **Month & Split calendars:** a "‹ Nov · December 2026 · Jan ›" bar on top; mouse wheel, ← → keys and swipe also change the month. Arrow keys work even right after clicking a button. |
+| 5.16 | **Report counts a repeating task once**, not once per day. Big numbers / donut / tag bars = one-time tasks + each repeating task once (done when all its entries up to today are done). A "↻ Repeating tasks" card shows each one: name · tag · how often · "5 of 31 done this month". |
+| 5.17 | **Report notes:** each row shows the **date in bold** ("Mon, 14 Dec"), tag, Done/Open, task name and 📝 note. **Tapping a note jumps to that day and highlights the task** with a short animation. It does not open the task. |
+| 5.18 | **Sheet view:** columns **Date · Status (Open / Done) · Tag · Task**. Tag is a real dropdown. **Tap a row to open the task.** No "Open" button and no "Back to…" button; a **Sort** menu instead: Date · Name (A–Z) · Newest added · Tag. One-time tasks first (15 at a time + Show more), then a **↻ Repeating** section with **one row per repeating task** ("Next: 14 Dec · Daily"). |
+| 5.19 | **Sample tasks** start with **"Sample · "** (friendlier than "dummy"). **Clear sample tasks** shows "Sample tasks removed · Undo". The footer link **Show sample tasks** brings them back anytime. Your own tasks are never touched. |
 | 5.13 | **Theme:** just **☀ Light / 🌙 Dark** with a text label. Follows the laptop/phone setting until the user flips the switch; then their choice is remembered. |
 | 5.2 | **Overdue bar:** red "Overdue (3) · task, task…" with **Move to today**. Shows only when something is overdue. |
-| 5.3 | **Sample notice:** "These are N sample tasks" + **Clear sample tasks**. Replaces the old Reset button, which could wipe real tasks. |
+| 5.3 | **Sample notice:** "Tasks starting with Sample · are examples" + **Clear sample tasks**. Replaces the old Reset button, which could wipe real tasks. |
 | 5.4 | **Tags bar (filter):** filled dot = shown; empty ring + crossed-out name = hidden. |
 | 5.5 | **Report** (per month, arrows to change): big numbers **Done · Still open · Overdue** (Overdue hidden when 0) + **donut by tag** + **bar per tag** (done / total). |
 | 5.6 | **Footer:** "SheetToTask · free & open source · Your tasks stay on this device · Make it yours". |

@@ -32,7 +32,9 @@ const bill = Array.from({ length: 12 }, (_, i) => ({
   repeatEvery: 1,
 }));
 
+// Every sample title starts with "Sample · " so it's clear it's an example
 export const SAMPLE_TASKS: SimpleTaskRow[] = [...rows, ...bill].map((t) => ({
   ...t,
+  text: 'Sample · ' + t.text,
   order: [...rows, ...bill].filter((o) => o.date === t.date).indexOf(t) + 1,
 }));
