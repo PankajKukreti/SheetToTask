@@ -16,14 +16,16 @@ interface RepeatingPanelProps {
 export function RepeatingPanel({ tasks, today, renderTagBadge, onOpen, onClose }: RepeatingPanelProps) {
   const groups = new Map<string, SimpleTaskRow[]>();
   tasks.forEach((t) => {
-    if (!t.repeatId) return;
+    if (!t.repeatId || t.repeatEnded) return;
     groups.set(t.repeatId, [...(groups.get(t.repeatId) || []), t]);
   });
 
   const rows = [...groups.values()]
     .map((list) => {
       const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
-      const next = sorted.find((t) => !t.done) || null;
+      const daily = sorted[0].repeatEvery === 0;
+      // Daily: next = today or later (missed days don't count); others: first unticked one
+      const next = (daily ? sorted.find((t) => !t.done && t.date >= today) : sorted.find((t) => !t.done)) || null;
       return { list: sorted, next, done: sorted.filter((t) => t.done).length };
     })
     // Still-running repeats first, by next date; finished ones last
@@ -70,7 +72,7 @@ export function RepeatingPanel({ tasks, today, renderTagBadge, onOpen, onClose }
                     {meta ? `Next: ${meta.dayNum} ${meta.monthShort}${late ? ' · overdue' : ''}` : 'All done'}
                   </span>
                   <span className="text-[var(--mut)]">
-                    {done}/{list.length} done
+                    {first.repeatEvery === 0 ? `${done} days done` : `${done}/${list.length} done`}
                   </span>
                 </span>
               </button>

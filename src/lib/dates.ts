@@ -24,15 +24,30 @@ export function addMonthsKeepDay(isoDate: string, delta: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-/** Repeat plans: how often, and how many copies are created ahead (about 1 year; birthdays 5 years). */
+/**
+ * Repeat plans. `every` = months between copies; 0 means every day.
+ * `count` = copies created ahead. Daily keeps rolling forward (DAILY_AHEAD days) until stopped.
+ */
+export const DAILY_AHEAD = 30;
 export const REPEAT_PLANS = [
+  { every: 0, label: 'Every day', short: 'Daily', count: DAILY_AHEAD },
   { every: 1, label: 'Every month', short: 'Monthly', count: 12 },
   { every: 3, label: 'Every 3 months', short: 'Every 3 months', count: 4 },
   { every: 12, label: 'Every year', short: 'Yearly', count: 5 },
 ] as const;
 
 export function repeatPlan(every?: number) {
-  return REPEAT_PLANS.find((p) => p.every === (every || 1)) || REPEAT_PLANS[0];
+  return REPEAT_PLANS.find((p) => p.every === (every ?? 1)) || REPEAT_PLANS[1];
+}
+
+/** Date of copy number i (0 = first) for a plan. */
+export function repeatDate(start: string, every: number, i: number): string {
+  return every === 0 ? addDays(start, i) : addMonthsKeepDay(start, i * every);
+}
+
+/** Daily repeats are habits: a missed day is not "overdue". */
+export function isDailyRepeat(t: { repeatId?: string; repeatEvery?: number }): boolean {
+  return !!t.repeatId && t.repeatEvery === 0;
 }
 
 export function shiftMonth(ym: string, delta: number): string {

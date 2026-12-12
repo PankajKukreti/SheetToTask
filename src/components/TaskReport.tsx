@@ -1,4 +1,5 @@
 import type { SimpleTaskRow } from '../types';
+import { isDailyRepeat } from '../lib/dates';
 
 // Simple monthly report: done vs open, overdue, and where time goes by tag.
 interface TaskReportProps {
@@ -26,7 +27,7 @@ export function TaskReport({ tasks, month, today, colorFor }: TaskReportProps) {
 
   const done = monthTasks.filter((t) => t.done).length;
   const open = monthTasks.length - done;
-  const overdue = monthTasks.filter((t) => !t.done && t.date < today).length;
+  const overdue = monthTasks.filter((t) => !t.done && t.date < today && !isDailyRepeat(t)).length;
   const donePct = Math.round((done / monthTasks.length) * 100);
 
   // Group by tag, biggest first

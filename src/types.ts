@@ -9,7 +9,8 @@ export interface SimpleTaskRow {
   repeatId?: string; // Same id on every copy of a monthly repeating task
   repeatIndex?: number; // 1, 2, 3... which copy of the repeat this is
   repeatTotal?: number; // how many copies were created
-  repeatEvery?: number; // months between copies: 1 = monthly, 3 = every 3 months, 12 = yearly
+  repeatEvery?: number; // months between copies: 0 = every day, 1 = monthly, 3 = every 3 months, 12 = yearly
+  repeatEnded?: boolean; // set when a daily repeat is stopped, so it stops rolling forward
 }
 
 export type SortMode = 'manual' | 'tag' | 'open';

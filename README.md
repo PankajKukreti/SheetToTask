@@ -14,7 +14,7 @@ Add a task in one screen, see your next 3 days at a glance, and check a monthly 
 
 - **3-Day, Split, Month and Report views.** Use the arrows, keyboard ← →, or swipe.
 - **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, notes and a meeting link.
-- **Repeat** for bills, EMIs and birthdays: every month, every 3 months or every year, starting on any date you pick. Each one is ticked off on its own. Tap **↻ Repeating** to see them all with their next date.
+- **Repeat** for bills, EMIs and birthdays: every day (until you stop it), every month, every 3 months or every year, starting on any date you pick. Missed daily tasks aren't counted as overdue. Each one is ticked off on its own. Tap **↻ Repeating** to see them all with their next date.
 - **Overdue strip:** unticked tasks from earlier days, with one-tap "Move to today".
 - **Drag and drop** tasks between days, Google Keep-style checkboxes, and a "Completed" tray for each day.
 - **Report:** done vs open, overdue, and a donut and bars by tag (Work, Shopping, Utility…).

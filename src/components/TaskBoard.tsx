@@ -11,6 +11,9 @@ import {
   addMonthsKeepDay,
   REPEAT_PLANS,
   repeatPlan,
+  repeatDate,
+  isDailyRepeat,
+  DAILY_AHEAD,
   shiftMonth,
   formatMonthTitle,
   getMonthGridCells,
@@ -126,8 +129,10 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const [editorTitle, setEditorTitle] = useState<string>('');
   const [editorLink, setEditorLink] = useState<string>('');
   const [editorNotes, setEditorNotes] = useState<string>('');
-  const [editorRepeatEvery, setEditorRepeatEvery] = useState<number>(0); // 0 = one-time, else months between copies
+  const [editorRepeatEvery, setEditorRepeatEvery] = useState<number | null>(null); // null = one-time; 0 = daily; else months
   const [editorRepeatOpen, setEditorRepeatOpen] = useState<boolean>(false);
+  // Warning shown when a repeating task's repeat is changed while editing; holds the option to go back to
+  const [repeatWarn, setRepeatWarn] = useState<{ previous: number | null } | null>(null);
   const [lastTag, setLastTag] = useState<string>(() => {
     try {
       return localStorage.getItem(LAST_TAG_KEY) || '';
@@ -315,8 +320,9 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorTitle('');
     setEditorLink('');
     setEditorNotes('');
-    setEditorRepeatEvery(0);
+    setEditorRepeatEvery(null);
     setEditorRepeatOpen(false);
+    setRepeatWarn(null);
   };
 
   const openTaskEditor = (task: SimpleTaskRow) => {
@@ -330,32 +336,45 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorTitle(title);
     setEditorLink(link);
     setEditorNotes(notes);
-    setEditorRepeatEvery(0);
+    setEditorRepeatEvery(task.repeatId ? task.repeatEvery ?? 1 : null);
     setEditorRepeatOpen(false);
+    setRepeatWarn(null);
   };
 
-  // Removes this copy and every later month of the same repeat (earlier, already-paid months stay).
-  const deleteRepeatFromHere = (taskId: string) => {
-    const base = tasks.find((t) => t.id === taskId);
-    if (!base || !base.repeatId) return;
-    setTasks((prev) => prev.filter((t) => !(t.repeatId === base.repeatId && t.date >= base.date)));
-    setEditorMode(null);
-  };
+  // Daily repeats keep going until stopped: top them up so there are always DAILY_AHEAD days ahead.
+  useEffect(() => {
+    const horizon = addDays(TODAY, DAILY_AHEAD - 1);
+    const lastBySeries = new Map<string, SimpleTaskRow>();
+    tasks.forEach((t) => {
+      if (!isDailyRepeat(t) || t.repeatEnded) return;
+      const cur = lastBySeries.get(t.repeatId!);
+      if (!cur || t.date > cur.date) lastBySeries.set(t.repeatId!, t);
+    });
+    const extra: SimpleTaskRow[] = [];
+    lastBySeries.forEach((last) => {
+      let date = last.date;
+      let index = last.repeatIndex || 1;
+      while (date < horizon) {
+        date = addDays(date, 1);
+        index += 1;
+        extra.push({ ...last, id: `${last.repeatId}-${index}`, date, done: false, repeatIndex: index, repeatTotal: index, order: 99 });
+      }
+    });
+    if (extra.length > 0) setTasks((prev) => [...prev, ...extra]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const editingTask = editorMode === 'edit' && editorTaskId ? tasks.find((t) => t.id === editorTaskId) : undefined;
-  const editingRepeatLeft = editingTask?.repeatId
-    ? tasks.filter((t) => t.repeatId === editingTask.repeatId && t.date >= editingTask.date).length
-    : 0;
 
   const openCreateScreenRef = useRef(() => openCreateScreen());
   openCreateScreenRef.current = () => openCreateScreen();
 
   // Unticked tasks from days before today
-  const overdueTasks = tasks.filter((t) => !t.done && t.date < TODAY);
+  const overdueTasks = tasks.filter((t) => !t.done && t.date < TODAY && !isDailyRepeat(t));
   const moveOverdueToToday = () => {
     setTasks((prev) => {
       let order = prev.filter((t) => t.date === TODAY).length;
-      return prev.map((t) => (!t.done && t.date < TODAY ? { ...t, date: TODAY, order: ++order } : t));
+      return prev.map((t) => (!t.done && t.date < TODAY && !isDailyRepeat(t) ? { ...t, date: TODAY, order: ++order } : t));
     });
   };
 
@@ -565,6 +584,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const handleEditorSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (repeatWarn) return; // answer OK / Cancel on the repeat warning first
     const title = editorTitle.trim();
     if (!title) return;
     const targetDate = editorDate || TODAY;
@@ -572,25 +592,48 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     const combined = detailLines.length > 0 ? `${title}\n${detailLines.join('\n')}` : title;
     const cleanTag = editorTag.trim();
 
-    if (editorMode === 'create') {
+    // Builds one task, or a whole repeating series, starting on targetDate
+    const buildRows = (base: SimpleTaskRow[]): SimpleTaskRow[] => {
       const stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-      const plan = editorRepeatEvery > 0 ? repeatPlan(editorRepeatEvery) : null;
+      const plan = editorRepeatEvery !== null ? repeatPlan(editorRepeatEvery) : null;
       const total = plan ? plan.count : 1;
       const repeatId = plan ? 'r-' + stamp : undefined;
-      const newRows: SimpleTaskRow[] = [];
+      const rows: SimpleTaskRow[] = [];
       for (let i = 0; i < total; i++) {
-        const date = addMonthsKeepDay(targetDate, i * (plan ? plan.every : 1));
-        newRows.push({
+        const date = plan ? repeatDate(targetDate, plan.every, i) : targetDate;
+        rows.push({
           id: 't-' + stamp + (repeatId ? '-' + (i + 1) : ''),
           date,
           done: i === 0 ? editorDone : false,
           tag: cleanTag || undefined,
           text: combined,
-          order: tasks.filter((t) => t.date === date).length + 1,
+          order: base.filter((t) => t.date === date).length + 1,
           ...(repeatId && plan ? { repeatId, repeatIndex: i + 1, repeatTotal: total, repeatEvery: plan.every } : {}),
         });
       }
+      return rows;
+    };
+
+    const existingTask = editorTaskId ? tasks.find((t) => t.id === editorTaskId) : undefined;
+    const oldEvery = existingTask?.repeatId ? existingTask.repeatEvery ?? 1 : null;
+    const repeatChanged = editorMode === 'edit' && !!existingTask && oldEvery !== editorRepeatEvery;
+
+    if (editorMode === 'create') {
+      const newRows = buildRows(tasks);
       setTasks((prev) => [...prev, ...newRows]);
+      flashDroppedCard(newRows[0].id);
+    } else if (repeatChanged && existingTask) {
+      // Repeat changed while editing: replace this task (and its later copies) with the new plan.
+      // Earlier copies of the old repeat stay as they were.
+      const kept = tasks
+        .filter((t) =>
+          existingTask.repeatId
+            ? !(t.repeatId === existingTask.repeatId && t.date >= existingTask.date)
+            : t.id !== existingTask.id
+        )
+        .map((t) => (existingTask.repeatId && t.repeatId === existingTask.repeatId ? { ...t, repeatEnded: true } : t));
+      const newRows = buildRows(kept);
+      setTasks([...kept, ...newRows]);
       flashDroppedCard(newRows[0].id);
     } else if (editorMode === 'edit' && editorTaskId) {
       setTasks((prev) => {
@@ -725,11 +768,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     if (!task.repeatId) return null;
     return (
       <span
-        title={`${repeatPlan(task.repeatEvery).label} — ${task.repeatIndex} of ${task.repeatTotal}`}
+        title={task.repeatEvery === 0 ? 'Every day, until you stop it' : `${repeatPlan(task.repeatEvery).label} — ${task.repeatIndex} of ${task.repeatTotal}`}
         className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded border border-[var(--line)] text-[var(--mut)] tabular-nums"
       >
         <Repeat className="w-3 h-3" />
-        {task.repeatIndex}/{task.repeatTotal}
+        {task.repeatEvery === 0 ? 'Daily' : `${task.repeatIndex}/${task.repeatTotal}`}
       </span>
     );
   };
@@ -2363,9 +2406,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
               <button
                 type="submit"
-                className="px-5 sm:px-7 py-2 text-sm font-semibold rounded-full bg-[var(--pri-bg)] text-[var(--pri-fg)] hover:opacity-90 cursor-pointer shrink-0"
+                disabled={!!repeatWarn}
+                title={repeatWarn ? 'Choose OK or Cancel on the repeat warning first' : undefined}
+                className="px-5 sm:px-7 py-2 text-sm font-semibold rounded-full bg-[var(--pri-bg)] text-[var(--pri-fg)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
               >
-                Save
+                {editorMode === 'edit' ? 'Update' : 'Save'}
               </button>
             </div>
 
@@ -2426,13 +2471,6 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   );
                 })()}
 
-                {editorMode === 'edit' && editingTask?.repeatId && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--line)] text-[var(--mut)]">
-                    <Repeat className="w-4 h-4" />
-                    {repeatPlan(editingTask.repeatEvery).short} · {editingTask.repeatIndex} of {editingTask.repeatTotal}
-                  </span>
-                )}
-
                 {editorMode === 'edit' && (
                   <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] cursor-pointer">
                     <input
@@ -2447,12 +2485,22 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               </div>
 
               {/* Repeat: its own row under the date, left-aligned grey box so it's easy to spot */}
-              {editorMode === 'create' && (() => {
-                const plan = editorRepeatEvery > 0 ? repeatPlan(editorRepeatEvery) : null;
+              {editorMode && (() => {
+                const plan = editorRepeatEvery !== null ? repeatPlan(editorRepeatEvery) : null;
                 const start = editorDate || TODAY;
                 const startMeta = formatDayHeader(start);
-                const last = plan ? addMonthsKeepDay(start, (plan.count - 1) * plan.every) : start;
+                const last = plan ? repeatDate(start, plan.every, plan.count - 1) : start;
                 const lastMeta = formatDayHeader(last);
+                const wasEvery = editingTask?.repeatId ? editingTask.repeatEvery ?? 1 : null;
+                const changed = editorMode === 'edit' && wasEvery !== editorRepeatEvery;
+                // Editing a task that already repeats: changing it affects the later entries, so ask first
+                const chooseRepeat = (next: number | null) => {
+                  if (next === editorRepeatEvery) return;
+                  const needsWarning = editorMode === 'edit' && wasEvery !== null && next !== wasEvery;
+                  if (needsWarning && !repeatWarn) setRepeatWarn({ previous: editorRepeatEvery });
+                  if (next === wasEvery) setRepeatWarn(null);
+                  setEditorRepeatEvery(next);
+                };
                 return (
                   <div className="grid gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
@@ -2474,7 +2522,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                         <button
                           type="button"
                           onClick={() => {
-                            setEditorRepeatEvery(0);
+                            chooseRepeat(null);
                             setEditorRepeatOpen(false);
                           }}
                           aria-label="Stop repeating"
@@ -2494,7 +2542,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                             <button
                               key={p.every}
                               type="button"
-                              onClick={() => setEditorRepeatEvery(p.every)}
+                              onClick={() => chooseRepeat(p.every)}
                               className={`px-3 py-1.5 rounded-lg border cursor-pointer ${
                                 selected
                                   ? 'border-[var(--c5)] bg-[var(--c5)]/15 font-semibold text-[var(--fg)]'
@@ -2531,10 +2579,41 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       </div>
                     )}
 
-                    {plan && (
+                    {/* Warning with OK / Cancel when changing an existing repeat */}
+                    {repeatWarn && (
+                      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--warn)]/50 bg-[var(--warn)]/10 px-4 py-3 text-sm">
+                        <span className="flex-1 min-w-0 text-[var(--fg)]">
+                          ⚠ Changing this also changes the scheduled entries after this one. Earlier entries stay.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditorRepeatEvery(repeatWarn.previous);
+                            setRepeatWarn(null);
+                          }}
+                          className="px-4 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRepeatWarn(null);
+                            setEditorRepeatOpen(false);
+                          }}
+                          className="px-5 py-1.5 text-xs font-semibold rounded-lg bg-[var(--pri-bg)] text-[var(--pri-fg)] cursor-pointer"
+                        >
+                          OK
+                        </button>
+                      </div>
+                    )}
+
+                    {/* New task only: one short line saying what will be created */}
+                    {editorMode === 'create' && plan && (
                       <p className="text-xs text-[var(--mut)]">
-                        Adds {plan.count} tasks: {startMeta.dayNum} {startMeta.monthShort} {start.slice(0, 4)} → {lastMeta.dayNum}{' '}
-                        {lastMeta.monthShort} {last.slice(0, 4)}
+                        {plan.every === 0
+                          ? 'Every day, until you stop it.'
+                          : `${plan.count} tasks: ${startMeta.dayNum} ${startMeta.monthShort} → ${lastMeta.dayNum} ${lastMeta.monthShort} ${last.slice(0, 4)}`}
                       </p>
                     )}
                   </div>
@@ -2623,45 +2702,34 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   </div>
                 </div>
 
-                {(editorUrls.length > 0 || (editorMode === 'edit' && editorTaskId)) && (
-                  <div className="border-t border-[var(--line)] pt-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {editorUrls.map((url, idx) => (
-                        <a
-                          key={idx}
-                          href={url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--c1)]/40 bg-[var(--c1)]/10 text-[var(--c1)] hover:opacity-85 max-w-xs"
-                        >
-                          <span className="truncate">{url.replace(/^https?:\/\//i, '')}</span>
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        </a>
-                      ))}
-                    </div>
-
-                    {editorMode === 'edit' && editorTaskId && (
-                      <button
-                        type="button"
-                        onClick={() => deleteTask(editorTaskId)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] text-[var(--bad)] hover:bg-[var(--bad)]/10 cursor-pointer ml-auto"
+                {editorUrls.length > 0 && (
+                  <div className="border-t border-[var(--line)] pt-4 flex flex-wrap items-center gap-2">
+                    {editorUrls.map((url, idx) => (
+                      <a
+                        key={idx}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--c1)]/40 bg-[var(--c1)]/10 text-[var(--c1)] hover:opacity-85 max-w-xs"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        {editingTask?.repeatId ? 'Delete this month' : 'Delete task'}
-                      </button>
-                    )}
-                    {editingTask?.repeatId && editingRepeatLeft > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => deleteRepeatFromHere(editingTask.id)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] text-[var(--bad)] hover:bg-[var(--bad)]/10 cursor-pointer"
-                      >
-                        <Repeat className="w-3.5 h-3.5" />
-                        Stop repeat (delete this + {editingRepeatLeft - 1} later)
-                      </button>
-                    )}
+                        <span className="truncate">{url.replace(/^https?:\/\//i, '')}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    ))}
                   </div>
                 )}
+              </div>
+
+              {/* Bottom action: one main button */}
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                {repeatWarn && <span className="text-xs text-[var(--mut)]">Choose OK or Cancel on the warning above first</span>}
+                <button
+                  type="submit"
+                  disabled={!!repeatWarn}
+                  className="px-8 py-2.5 text-sm font-semibold rounded-full bg-[var(--pri-bg)] text-[var(--pri-fg)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {editorMode === 'edit' ? 'Update entry' : 'Save'}
+                </button>
               </div>
             </div>
           </form>
