@@ -106,12 +106,14 @@ export function formatDayHeader(isoDate: string): {
   const dt = new Date(Date.UTC(y, m - 1, d));
   const weekday = dt.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
   const weekdayLong = dt.toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
-  const monthShort = dt.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+  const monthName = dt.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+  // Another year? Add it short, e.g. "Jan '27", so it's clear which year
+  const monthShort = String(y) === TODAY.slice(0, 4) ? monthName : `${monthName} '${String(y).slice(2)}`;
   return {
     dayNum: String(d),
     monthShort,
-    monthWeekday: `${monthShort} ${y} · ${weekday}`,
-    fullPretty: `${weekdayLong}, ${d} ${monthShort} ${y}`,
+    monthWeekday: `${monthName} ${y} · ${weekday}`,
+    fullPretty: `${weekdayLong}, ${d} ${monthName} ${y}`,
     isBaseToday: isoDate === TODAY,
   };
 }

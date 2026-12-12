@@ -1,4 +1,5 @@
 import type { SimpleTaskRow } from '../types';
+import { splitTitleAndDetail } from '../lib/taskText';
 import { isDailyRepeat } from '../lib/dates';
 
 // Simple monthly report: done vs open, overdue, and where time goes by tag.
@@ -28,6 +29,7 @@ export function TaskReport({ tasks, month, today, colorFor }: TaskReportProps) {
   const done = monthTasks.filter((t) => t.done).length;
   const open = monthTasks.length - done;
   const overdue = monthTasks.filter((t) => !t.done && t.date < today && !isDailyRepeat(t)).length;
+  const notes = monthTasks.filter((t) => t.note).sort((a, b) => b.date.localeCompare(a.date));
   const donePct = Math.round((done / monthTasks.length) * 100);
 
   // Group by tag, biggest first
@@ -111,6 +113,23 @@ export function TaskReport({ tasks, month, today, colorFor }: TaskReportProps) {
           })}
         </div>
       </div>
+
+      {/* Notes this month: what happened with each task */}
+      {notes.length > 0 && (
+        <div className="rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6 grid gap-2">
+          <div className="text-xs font-medium text-[var(--mut)]">Notes this month ({notes.length})</div>
+          {notes.map((t) => (
+            <div key={t.id} className="grid gap-0.5 border-t border-[var(--line)] pt-2 first-of-type:border-t-0 first-of-type:pt-0">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="tabular-nums text-xs text-[var(--mut)]">{t.date.slice(8)}/{t.date.slice(5, 7)}</span>
+                <span className={t.done ? 'line-through text-[var(--mut)]' : 'text-[var(--fg)]'}>{splitTitleAndDetail(t.text).title}</span>
+                <span className={`text-xs ${t.done ? 'text-[var(--ok)]' : 'text-[var(--mut)]'}`}>{t.done ? '✓ Done' : 'Open'}</span>
+              </div>
+              <div className="text-sm text-[var(--fg)]/85">📝 {t.note}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

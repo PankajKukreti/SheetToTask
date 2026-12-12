@@ -12,15 +12,15 @@ Add a task in one screen, see your next 3 days at a glance, and check a monthly 
 
 ## What it does
 
-- **3-Day, Split, Month and Report views.** Use the arrows, keyboard ← →, or swipe.
-- **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, notes and a meeting link.
+- **3-Day, Split, Month and Report views.** Today sits in the middle of the 3 days. Use the arrows, keyboard ← →, or swipe.
+- **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, a description and a **Note** (what happened, e.g. "client said no"). Notes show in the Report.
 - **Repeat** for bills, EMIs and birthdays: every day (until you stop it), every month, every 3 months or every year, starting on any date you pick. Missed daily tasks aren't counted as overdue. Each one is ticked off on its own. Tap **↻ Repeating** to see them all with their next date.
 - **Overdue strip:** unticked tasks from earlier days, with one-tap "Move to today".
-- **Drag and drop** tasks between days, Google Keep-style checkboxes, and a "Completed" tray for each day.
-- **Report:** done vs open, overdue, and a donut and bars by tag (Work, Shopping, Utility…).
+- **Drag and drop** tasks between days. Each day lists new tasks first, then repeating ones, then done ones (struck through, one tap to un-tick). Busy days scroll inside their column.
+- **Report:** done vs open, overdue, a donut and bars by tag, and a list of this month's notes.
 - **Import:** `.csv` files, or calendar files (`.ics`) from Google Calendar, Outlook or Apple Calendar. Pick several files to merge them; duplicates are skipped.
 - **Export:** CSV that opens in Excel or Google Sheets.
-- **Themes:** Light, Dim and Darker. Works on phones, with a round + button at the bottom-right.
+- **Light / Dark** switch; follows your device's setting until you choose. Works on phones, with a round + button at the bottom-right.
 - **Shortcut:** press **N** anywhere to create a task.
 
 ## Where your data lives

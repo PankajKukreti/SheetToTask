@@ -20,7 +20,7 @@ import {
   formatDayHeader,
   formatThreeDayRange,
 } from '../lib/dates';
-import { splitTitleAndDetail, extractLinkAndNotes, extractUrls, renderDetailWithLinks } from '../lib/taskText';
+import { splitTitleAndDetail, extractUrls, renderDetailWithLinks } from '../lib/taskText';
 import { buildFourColumnCsv, sortTasksList } from '../lib/csv';
 import { SAMPLE_TASKS } from '../data/sampleTasks';
 import { useCloudSync } from '../data/cloudSync';
@@ -47,7 +47,7 @@ import {
   Repeat,
   PieChart,
   Trash2,
-  Video,
+  StickyNote,
   X,
 } from 'lucide-react';
 
@@ -64,7 +64,7 @@ interface DropTargetState {
   index: number;
 }
 
-type BoardTheme = 'light' | 'dim' | 'darker';
+type BoardTheme = 'light' | 'darker';
 type BoardViewMode = 'split' | '3day' | 'month' | 'report';
 
 const STORAGE_KEY = 'sheettotask.tasks.v1';
@@ -93,17 +93,29 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const [boardTheme, setBoardTheme] = useState<BoardTheme>(() => {
     try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY) as BoardTheme | null;
-      if (saved === 'light' || saved === 'dim' || saved === 'darker') return saved;
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'light') return 'light';
+      if (saved === 'darker' || saved === 'dim') return 'darker';
+      // No choice saved yet: follow the laptop / phone setting
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'darker' : 'light';
     } catch {
-      // ignore
+      return dark ? 'darker' : 'light';
     }
-    return dark ? 'darker' : 'light';
   });
+
+  const themeChosenRef = useRef<boolean>(
+    (() => {
+      try {
+        return !!localStorage.getItem(THEME_STORAGE_KEY);
+      } catch {
+        return false;
+      }
+    })()
+  );
 
   const [viewMode, setViewMode] = useState<BoardViewMode>('3day');
   const [selectedDate, setSelectedDate] = useState<string>(TODAY);
-  const [windowStart, setWindowStart] = useState<string>(TODAY);
+  const [windowStart, setWindowStart] = useState<string>(addDays(TODAY, -1)); // today sits in the middle
   const [monthCursor, setMonthCursor] = useState<string>(TODAY.slice(0, 7));
 
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
@@ -127,7 +139,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const [editorDone, setEditorDone] = useState<boolean>(false);
   const [editorTag, setEditorTag] = useState<string>('Work');
   const [editorTitle, setEditorTitle] = useState<string>('');
-  const [editorLink, setEditorLink] = useState<string>('');
+  const [editorNote, setEditorNote] = useState<string>(''); // what happened (shown in Report)
+  // Snapshot of the task when the edit screen opened, to spot what changed
+  const editorOriginalRef = useRef<{ title: string; notes: string; note: string; tag: string; done: boolean } | null>(null);
+  const [autoUnticked, setAutoUnticked] = useState(false); // a done task was edited, so it was un-ticked
+  const doneDecidedRef = useRef(false); // user already chose done / not done in the banner
+  type EditorPrompt = 'scope' | 'done' | 'delete';
+  const [editorPrompt, setEditorPrompt] = useState<EditorPrompt | null>(null);
+  const saveChoicesRef = useRef<{ scope?: 'one' | 'all'; keepDone?: boolean }>({});
   const [editorNotes, setEditorNotes] = useState<string>('');
   const [editorRepeatEvery, setEditorRepeatEvery] = useState<number | null>(null); // null = one-time; 0 = daily; else months
   const [editorRepeatOpen, setEditorRepeatOpen] = useState<boolean>(false);
@@ -169,7 +188,8 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, boardTheme);
+      // Remember only a choice the user made with the switch
+      if (themeChosenRef.current) localStorage.setItem(THEME_STORAGE_KEY, boardTheme);
     } catch {
       // ignore
     }
@@ -189,8 +209,24 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   }, [editorMode]);
 
   const cycleTheme = () => {
-    setBoardTheme((cur) => (cur === 'light' ? 'dim' : cur === 'dim' ? 'darker' : 'light'));
+    themeChosenRef.current = true;
+    setBoardTheme((cur) => (cur === 'light' ? 'darker' : 'light'));
   };
+
+  // Until the user picks a theme, follow the device if it switches light/dark
+  useEffect(() => {
+    if (themeChosenRef.current) return;
+    try {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = () => {
+        if (!themeChosenRef.current) setBoardTheme(mq.matches ? 'darker' : 'light');
+      };
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    } catch {
+      return undefined;
+    }
+  }, []);
 
   const [threeDaySlideDir, setThreeDaySlideDir] = useState<'next' | 'prev' | null>(null);
   const wheelAccumRef = useRef(0);
@@ -253,6 +289,21 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const selectedDateRef = useRef<string>(selectedDate);
   selectedDateRef.current = selectedDate;
 
+  // Tags that have at least one task (the filter bar shows only these)
+  const usedTags = useMemo(() => {
+    const map = new Map<string, string>();
+    tasks.forEach((t) => {
+      const clean = (t.tag || '').trim();
+      if (clean && !map.has(clean.toLowerCase())) map.set(clean.toLowerCase(), clean);
+    });
+    const order = PRESET_TAGS.map((p) => p.name.toLowerCase());
+    return Array.from(map.values()).sort((a, b) => {
+      const ia = order.indexOf(a.toLowerCase());
+      const ib = order.indexOf(b.toLowerCase());
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    });
+  }, [tasks]);
+
   const availableTags = useMemo(() => {
     const map = new Map<string, string>();
     PRESET_TAGS.forEach((p) => map.set(p.name.toLowerCase(), p.name));
@@ -310,7 +361,8 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   };
 
   const openCreateScreen = (prefillDate?: string) => {
-    const targetDate = prefillDate || (viewMode === '3day' ? threeDays[0] : selectedDate);
+    const targetDate =
+      prefillDate || (viewMode === '3day' ? (threeDays.includes(TODAY) ? TODAY : threeDays[1]) : selectedDate);
     const activeVisibleTag = availableTags.find((t) => !hiddenTags[t.toLowerCase()]);
     setEditorMode('create');
     setEditorTaskId(null);
@@ -318,8 +370,12 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorDone(false);
     setEditorTag(lastTag || activeVisibleTag || 'Work');
     setEditorTitle('');
-    setEditorLink('');
+    setEditorNote('');
     setEditorNotes('');
+    editorOriginalRef.current = null;
+    setAutoUnticked(false);
+    setEditorPrompt(null);
+    saveChoicesRef.current = {};
     setEditorRepeatEvery(null);
     setEditorRepeatOpen(false);
     setRepeatWarn(null);
@@ -327,15 +383,18 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const openTaskEditor = (task: SimpleTaskRow) => {
     const { title, detail } = splitTitleAndDetail(task.text);
-    const { link, notes } = extractLinkAndNotes(detail);
     setEditorMode('edit');
     setEditorTaskId(task.id);
     setEditorDate(task.date);
     setEditorDone(task.done);
     setEditorTag(task.tag || '');
     setEditorTitle(title);
-    setEditorLink(link);
-    setEditorNotes(notes);
+    setEditorNotes(detail);
+    setEditorNote(task.note || '');
+    editorOriginalRef.current = { title, notes: detail, note: task.note || '', tag: task.tag || '', done: task.done };
+    setAutoUnticked(false);
+    setEditorPrompt(null);
+    saveChoicesRef.current = {};
     setEditorRepeatEvery(task.repeatId ? task.repeatEvery ?? 1 : null);
     setEditorRepeatOpen(false);
     setRepeatWarn(null);
@@ -576,21 +635,48 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const jumpToDate = (targetDate: string, nextMode?: BoardViewMode) => {
     setSelectedDate(targetDate);
-    setWindowStart(targetDate);
+    setWindowStart(addDays(targetDate, -1)); // the chosen day sits in the middle of the 3 days
     setMonthCursor(targetDate.slice(0, 7));
     setShowSheetView(false);
     if (nextMode) setViewMode(nextMode);
   };
 
-  const handleEditorSave = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Editing a done task: the first change un-ticks it (with a small animation); we ask on save
+  const markEdited = () => {
+    const orig = editorOriginalRef.current;
+    if (editorMode === 'edit' && orig?.done && editorDone && !autoUnticked && !doneDecidedRef.current) {
+      setEditorDone(false);
+      setAutoUnticked(true);
+    }
+  };
+
+  const handleEditorSave = (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (repeatWarn) return; // answer OK / Cancel on the repeat warning first
     const title = editorTitle.trim();
     if (!title) return;
     const targetDate = editorDate || TODAY;
-    const detailLines = [editorLink.trim(), editorNotes.trim()].filter(Boolean);
-    const combined = detailLines.length > 0 ? `${title}\n${detailLines.join('\n')}` : title;
+    const description = editorNotes.trim();
+    const combined = description ? `${title}\n${description}` : title;
     const cleanTag = editorTag.trim();
+    const cleanNote = editorNote.trim();
+    const choices = saveChoicesRef.current;
+
+    // Questions before saving (each asked once)
+    const orig = editorOriginalRef.current;
+    const editingRepeat = editorMode === 'edit' && !!tasks.find((t) => t.id === editorTaskId)?.repeatId;
+    const sharedChanged =
+      !!orig && (orig.title !== title || orig.notes.trim() !== description || orig.tag !== cleanTag);
+    const sameRepeat = editingRepeat && (tasks.find((t) => t.id === editorTaskId)?.repeatEvery ?? 1) === editorRepeatEvery;
+    if (editingRepeat && sameRepeat && sharedChanged && !choices.scope) {
+      setEditorPrompt('scope');
+      return;
+    }
+    if (autoUnticked && choices.keepDone === undefined) {
+      setEditorPrompt('done');
+      return;
+    }
+    const finalDone = autoUnticked && choices.keepDone ? true : editorDone;
 
     // Builds one task, or a whole repeating series, starting on targetDate
     const buildRows = (base: SimpleTaskRow[]): SimpleTaskRow[] => {
@@ -604,10 +690,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
         rows.push({
           id: 't-' + stamp + (repeatId ? '-' + (i + 1) : ''),
           date,
-          done: i === 0 ? editorDone : false,
+          done: i === 0 ? finalDone : false,
           tag: cleanTag || undefined,
           text: combined,
-          order: base.filter((t) => t.date === date).length + 1,
+          ...(i === 0 && cleanNote ? { note: cleanNote } : {}),
+          // New one-time tasks go to the top of their day; repeats go after
+          order: plan
+            ? base.filter((t) => t.date === date).length + 1
+            : Math.min(1, ...base.filter((t) => t.date === date).map((t) => t.order)) - 1,
           ...(repeatId && plan ? { repeatId, repeatIndex: i + 1, repeatTotal: total, repeatEvery: plan.every } : {}),
         });
       }
@@ -643,18 +733,24 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
         const nextOrder = dateChanged
           ? prev.filter((t) => t.date === targetDate).length + 1
           : existing.order;
-        return prev.map((t) =>
-          t.id === editorTaskId
-            ? {
-                ...t,
-                date: targetDate,
-                done: editorDone,
-                tag: cleanTag || undefined,
-                text: combined,
-                order: nextOrder,
-              }
-            : t
-        );
+        return prev.map((t) => {
+          if (t.id === editorTaskId) {
+            return {
+              ...t,
+              date: targetDate,
+              done: finalDone,
+              tag: cleanTag || undefined,
+              text: combined,
+              note: cleanNote || undefined,
+              order: nextOrder,
+            };
+          }
+          // "All entries": same name, description and tag on every entry of this repeat
+          if (choices.scope === 'all' && existing.repeatId && t.repeatId === existing.repeatId) {
+            return { ...t, tag: cleanTag || undefined, text: combined };
+          }
+          return t;
+        });
       });
       flashDroppedCard(editorTaskId);
     }
@@ -670,11 +766,29 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     }
     setSelectedDate(targetDate);
     if (viewMode === '3day' && !threeDays.includes(targetDate)) {
-      setWindowStart(targetDate);
+      setWindowStart(addDays(targetDate, -1));
     }
     if ((viewMode === 'month' || viewMode === 'split') && targetDate.slice(0, 7) !== monthCursor) {
       setMonthCursor(targetDate.slice(0, 7));
     }
+    setEditorPrompt(null);
+    saveChoicesRef.current = {};
+    setEditorMode(null);
+  };
+
+  const answerPrompt = (choice: { scope?: 'one' | 'all'; keepDone?: boolean }) => {
+    saveChoicesRef.current = { ...saveChoicesRef.current, ...choice };
+    setEditorPrompt(null);
+    handleEditorSave();
+  };
+
+  // Delete from the edit screen: a repeat deletes all its entries (after a warning)
+  const deleteFromEditor = () => {
+    const t = tasks.find((x) => x.id === editorTaskId);
+    if (!t) return;
+    if (t.repeatId) setTasks((prev) => prev.filter((x) => x.repeatId !== t.repeatId));
+    else setTasks((prev) => prev.filter((x) => x.id !== t.id));
+    setEditorPrompt(null);
     setEditorMode(null);
   };
 
@@ -696,6 +810,9 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const [importOpen, setImportOpen] = useState(false);
   const [showRepeating, setShowRepeating] = useState(false);
+  const SHEET_PAGE = 15;
+  const [sheetLimit, setSheetLimit] = useState(SHEET_PAGE);
+  const [searchShowAll, setSearchShowAll] = useState(false);
   const repeatingCount = new Set(tasks.filter((t) => t.repeatId).map((t) => t.repeatId)).size;
   const sync = useCloudSync(tasks, setTasks);
 
@@ -704,9 +821,18 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     return !hiddenTags[key];
   };
 
+  // Tap a tag = show only that tag. Tap it again = show all.
   const toggleTagCheckbox = (tagName: string) => {
     const key = tagName.toLowerCase();
-    setHiddenTags((prev) => ({ ...prev, [key]: !prev[key] }));
+    const onlyThisShown =
+      !hiddenTags[key] && usedTags.every((t) => t.toLowerCase() === key || hiddenTags[t.toLowerCase()]);
+    if (onlyThisShown) {
+      setHiddenTags({});
+      return;
+    }
+    const next: Record<string, boolean> = { __untagged__: true };
+    usedTags.forEach((t) => (next[t.toLowerCase()] = t.toLowerCase() !== key));
+    setHiddenTags(next);
   };
 
   const showAllTags = () => setHiddenTags({});
@@ -733,18 +859,27 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     return sortedSheetRows.filter(
       (r) =>
         r.text.toLowerCase().includes(q) ||
+        (r.note || '').toLowerCase().includes(q) ||
         r.date.toLowerCase().includes(q) ||
         (r.tag || '').toLowerCase().includes(q)
     );
   }, [searchQuery, sortedSheetRows]);
+
+  useEffect(() => {
+    setSheetLimit(15);
+    setSearchShowAll(false);
+  }, [searchQuery]);
+  const sheetRowsAll = searchQuery.trim() ? searchResults : sortedSheetRows;
+  const sheetRows = sheetRowsAll.slice(0, sheetLimit);
+  const shownSearch = searchShowAll ? searchResults : searchResults.slice(0, 5);
 
   const isDraggingAny = activeDrag !== null;
   const draggedTitle = activeDrag ? splitTitleAndDetail(activeDrag.task.text).title : '';
   const draggedDetail = activeDrag ? splitTitleAndDetail(activeDrag.task.text).detail : '';
   const draggedColorVar = activeDrag ? getTagColorVar(activeDrag.task.tag) : '--c1';
   const editorUrls = useMemo(
-    () => extractUrls(`${editorLink}\n${editorNotes}`),
-    [editorLink, editorNotes]
+    () => extractUrls(`${editorNotes}\n${editorNote}`),
+    [editorNotes, editorNote]
   );
 
   const selectedDayMeta = formatDayHeader(selectedDate);
@@ -762,7 +897,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     ? keepActiveTasks.filter((t) => t.id !== activeDrag.task.id)
     : keepActiveTasks;
   const isKeepPanelHovered = isDraggingAny && viewMode === 'split' && dropTarget?.date === selectedDate;
-  const keepCompletedExpanded = !!showCompletedByDay[keepShowAllDates ? '__ALL__' : selectedDate];
+  const keepCompletedExpanded = showCompletedByDay[keepShowAllDates ? '__ALL__' : selectedDate] !== false; // open by default
 
   const renderRepeatBadge = (task: SimpleTaskRow) => {
     if (!task.repeatId) return null;
@@ -858,11 +993,22 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
         <div className="w-full px-3 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left cluster: Back + Today + < > + Date Title */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
-            <span className="hidden lg:inline text-base font-semibold tracking-tight text-[var(--fg)] pr-1 shrink-0">SheetToTask</span>
+            <button
+              type="button"
+              onClick={() => {
+                jumpToDate(TODAY, '3day');
+                setSearchQuery('');
+                setShowRepeating(false);
+              }}
+              title="Home: today in the 3-day view"
+              className="hidden lg:inline text-base font-semibold tracking-tight text-[var(--fg)] pr-1 shrink-0 cursor-pointer hover:opacity-80"
+            >
+              SheetToTask
+            </button>
 
             <button
               type="button"
-              onClick={() => jumpToDate(TODAY)}
+              onClick={() => jumpToDate(TODAY, '3day')}
               className="inline-flex px-3 sm:px-3.5 py-1.5 text-xs font-medium rounded-full border border-[var(--line)] bg-[var(--panel)] hover:border-[var(--fg)]/40 cursor-pointer shrink-0"
             >
               Today
@@ -1003,6 +1149,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Month</span>
               </button>
+              <span aria-hidden="true" className="w-px h-5 bg-[var(--line)] mx-1 self-center" />
               <button
                 type="button"
                 role="tab"
@@ -1042,10 +1189,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
             <button
               type="button"
               onClick={cycleTheme}
-              title={`Theme: ${boardTheme}`}
-              className="p-2 rounded-full border border-[var(--line)] bg-[var(--panel)] text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
+              title={boardTheme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-full border border-[var(--line)] bg-[var(--panel)] text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer whitespace-nowrap"
             >
               {boardTheme === 'light' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{boardTheme === 'light' ? 'Light' : 'Dark'}</span>
             </button>
           </div>
         </div>
@@ -1101,7 +1249,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   <Tag className="w-3 h-3" />
                   Tags:
                 </span>
-                {availableTags.map((tName) => {
+                {usedTags.map((tName) => {
                   const checked = !hiddenTags[tName.toLowerCase()];
                   const cVar = getTagColorVar(tName);
                   return (
@@ -1110,7 +1258,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       type="button"
                       onClick={() => toggleTagCheckbox(tName)}
                       aria-pressed={checked}
-                      title={checked ? `Hide ${tName} tasks` : `Show ${tName} tasks`}
+                      title={`Show only ${tName} (tap again to show all)`}
                       className="inline-flex items-center gap-1.5 px-2 py-1 text-xs rounded-full cursor-pointer whitespace-nowrap shrink-0 hover:bg-[var(--panel)]"
                     >
                       <span
@@ -1204,7 +1352,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 <p className="text-xs text-[var(--mut)] py-2">No tasks match that search.</p>
               ) : (
                 <div className="grid gap-1.5 max-h-56 overflow-y-auto">
-                  {searchResults.map((r) => {
+                  {shownSearch.map((r) => {
                     const { title, detail } = splitTitleAndDetail(r.text);
                     return (
                       <div
@@ -1256,6 +1404,15 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       </div>
                     );
                   })}
+                  {searchResults.length > 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchShowAll((v) => !v)}
+                      className="justify-self-start px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
+                    >
+                      {searchShowAll ? 'Show top 5' : `Show all ${searchResults.length}`}
+                    </button>
+                  )}
                 </div>
               )}
             </section>
@@ -1294,7 +1451,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {(searchQuery.trim() ? searchResults : sortedSheetRows).map((row) => (
+                    {sheetRows.map((row) => (
                       <tr key={row.id} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--bg)]/45">
                         <td className="py-2 px-3.5 whitespace-nowrap">
                           <input
@@ -1316,14 +1473,22 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                           </label>
                         </td>
                         <td className="py-2 px-3">
-                          <input
-                            type="text"
-                            list="studio-tag-options"
-                            value={row.tag || ''}
-                            onChange={(e) => updateTaskTag(row.id, e.target.value)}
-                            placeholder="—"
-                            className="w-28 px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)]"
-                          />
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              aria-hidden="true"
+                              style={{ backgroundColor: `var(${getTagColorVar(row.tag)})` }}
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                            />
+                            <input
+                              type="text"
+                              list="studio-tag-options"
+                              value={row.tag || ''}
+                              onChange={(e) => updateTaskTag(row.id, e.target.value)}
+                              placeholder="No tag"
+                              style={{ borderColor: row.tag ? `color-mix(in srgb, var(${getTagColorVar(row.tag)}) 55%, var(--line))` : undefined }}
+                              className="w-28 px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)]"
+                            />
+                          </span>
                         </td>
                         <td className="py-2 px-3 text-xs sm:text-[13px] min-w-[220px]">
                           <button
@@ -1355,6 +1520,20 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   </tbody>
                 </table>
               </div>
+              {sheetRowsAll.length > sheetRows.length && (
+                <div className="flex items-center justify-center gap-3 py-3 text-xs">
+                  <span className="text-[var(--mut)]">
+                    Showing {sheetRows.length} of {sheetRowsAll.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSheetLimit((n) => n + SHEET_PAGE)}
+                    className="px-4 py-1.5 font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
+                  >
+                    Show more
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -1594,7 +1773,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       type="button"
                       onClick={() => {
                         const key = keepShowAllDates ? '__ALL__' : selectedDate;
-                        setShowCompletedByDay((p) => ({ ...p, [key]: !p[key] }));
+                        setShowCompletedByDay((p) => ({ ...p, [key]: p[key] === false }));
                       }}
                       className="w-full flex items-center justify-between text-xs text-[var(--mut)] hover:text-[var(--fg)] py-1 cursor-pointer"
                     >
@@ -1890,7 +2069,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   tasks.filter((t) => t.date === dateStr && isTagVisible(t)),
                   sortMode
                 );
-                const activeTasks = dayTasks.filter((t) => !t.done);
+                // One-time tasks first, then repeating ones (shown under a "Repeating" line)
+                const activeTasks = [
+                  ...dayTasks.filter((t) => !t.done && !t.repeatId),
+                  ...dayTasks.filter((t) => !t.done && t.repeatId),
+                ];
                 const doneTasks = dayTasks.filter((t) => t.done);
 
                 const isHoveredCol = isDraggingAny && dropTarget?.date === dateStr;
@@ -1898,7 +2081,6 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   ? activeTasks.filter((t) => t.id !== activeDrag.task.id)
                   : activeTasks;
 
-                const showCompleted = !!showCompletedByDay[dateStr];
                 const otherDays = threeDays.filter((d) => d !== dateStr);
 
                 return (
@@ -1933,14 +2115,23 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-2">
+                    {/* Task list scrolls inside the column, so busy days keep the same screen size */}
+                    <div className="flex flex-col gap-2 overflow-y-auto pr-1 -mr-1 max-h-[calc(100vh-330px)] min-h-[120px]">
                       {visibleActiveTasks.map((task, idx) => {
                         const { title, detail } = splitTitleAndDetail(task.text);
                         const justDropped = justDroppedId === task.id;
                         const showSlotBefore = isHoveredCol && dropTarget?.index === idx;
+                        const firstRepeating = !!task.repeatId && (idx === 0 || !visibleActiveTasks[idx - 1].repeatId);
 
                         return (
                           <Fragment key={task.id}>
+                            {firstRepeating && (
+                              <div className="flex items-center gap-2 pt-1 text-[11px] font-medium text-[var(--mut)]">
+                                <Repeat className="w-3 h-3" />
+                                Repeating
+                                <span className="flex-1 h-px bg-[var(--line)]" />
+                              </div>
+                            )}
                             {showSlotBefore && (
                               <div className="animate-drop-slot h-12 rounded-xl border-2 border-dashed border-[var(--c1)] bg-[var(--c1)]/15 flex items-center justify-center text-xs font-semibold text-[var(--c1)]">
                                 Drop in {head.dayNum} {head.monthShort}
@@ -1979,6 +2170,9 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                                     {title}
                                   </div>
                                   {renderDetailWithLinks(detail)}
+                                  {task.note && (
+                                    <div className="mt-1 text-xs leading-snug text-[var(--fg)]/80 break-words">📝 {task.note}</div>
+                                  )}
 
                                   {!isDraggingAny && (
                                     <div className="mt-2 flex sm:hidden sm:group-hover:flex sm:group-focus-within:flex flex-wrap items-center justify-between gap-1.5">
@@ -2032,76 +2226,69 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                           Drop in {head.dayNum} {head.monthShort}
                         </div>
                       )}
+
+                      {/* Completed: always visible, struck through; one tap on the box un-ticks */}
+                      {doneTasks.length > 0 && (
+                        <div className="flex items-center gap-2 pt-1 text-[11px] font-medium text-[var(--mut)]">
+                          Done ({doneTasks.length})
+                          <span className="flex-1 h-px bg-[var(--line)]" />
+                        </div>
+                      )}
+                      {doneTasks
+                        .filter((t) => !(isDraggingAny && activeDrag?.task.id === t.id))
+                        .map((task) => {
+                          const { title, detail } = splitTitleAndDetail(task.text);
+                          return (
+                            <div
+                              key={task.id}
+                              onClick={() => openTaskEditor(task)}
+                              className="group flex items-start gap-2 rounded-lg border border-[var(--line)]/70 bg-[var(--bg)]/35 p-2 cursor-pointer hover:border-[var(--fg)]/30"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={task.done}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() => toggleDone(task.id)}
+                                title="Tap to mark as not done"
+                                className="mt-0.5 w-4 h-4 accent-[var(--ok)] cursor-pointer shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-medium line-through text-[var(--mut)] break-words">{title}</div>
+                                {detail && (
+                                  <div className="mt-0.5 text-[11px] leading-snug text-[var(--mut)]/80 line-clamp-2 break-words">
+                                    {detail.replace(/\n/g, ' · ')}
+                                  </div>
+                                )}
+                                {task.note && (
+                                  <div className="mt-1 text-[11px] leading-snug text-[var(--fg)]/80 line-clamp-2 break-words">
+                                    📝 {task.note}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deleteTask(task.id);
+                                }}
+                                aria-label="Delete completed task"
+                                className="p-0.5 text-[var(--mut)] hover:text-[var(--bad)] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
                     </div>
 
                     <button
                       type="button"
                       onClick={() => openCreateScreen(dateStr)}
-                      className="inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-xl border border-dashed border-[var(--line)] text-[var(--mut)] hover:text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
+                      className="mt-auto inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-xl border border-dashed border-[var(--line)] text-[var(--mut)] hover:text-[var(--fg)] hover:border-[var(--fg)]/40 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add task
                     </button>
-
-                    {doneTasks.length > 0 && (
-                      <div className="mt-auto pt-2.5 border-t border-[var(--line)]">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setShowCompletedByDay((p) => ({ ...p, [dateStr]: !p[dateStr] }))
-                          }
-                          className="w-full flex items-center justify-between text-xs text-[var(--mut)] hover:text-[var(--fg)] py-1 cursor-pointer"
-                        >
-                          <span className="tabular-nums">
-                            {doneTasks.length} completed {doneTasks.length === 1 ? 'task' : 'tasks'}
-                          </span>
-                          {showCompleted ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-
-                        {showCompleted && (
-                          <div className="mt-2 flex flex-col gap-1.5">
-                            {doneTasks
-                              .filter((t) => !(isDraggingAny && activeDrag?.task.id === t.id))
-                              .map((task) => {
-                                const { title } = splitTitleAndDetail(task.text);
-                                return (
-                                  <div
-                                    key={task.id}
-                                    onClick={() => openTaskEditor(task)}
-                                    className="flex items-start gap-2 rounded-lg border border-[var(--line)]/70 bg-[var(--bg)]/35 p-2 opacity-75 hover:opacity-100 cursor-pointer"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={task.done}
-                                      onClick={(e) => e.stopPropagation()}
-                                      onChange={() => toggleDone(task.id)}
-                                      className="mt-0.5 w-4 h-4 accent-[var(--ok)] cursor-pointer shrink-0"
-                                    />
-                                    <div className="min-w-0 flex-1 text-xs font-medium line-through text-[var(--mut)] break-words">
-                                      {title}
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        deleteTask(task.id);
-                                      }}
-                                      aria-label="Delete completed task"
-                                      className="p-0.5 text-[var(--mut)] hover:text-[var(--bad)] cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </section>
                 );
               })}
@@ -2395,7 +2582,10 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               <input
                 type="text"
                 value={editorTitle}
-                onChange={(e) => setEditorTitle(e.target.value)}
+                onChange={(e) => {
+                  setEditorTitle(e.target.value);
+                  markEdited();
+                }}
                 placeholder="Add title"
                 autoFocus
                 required
@@ -2413,6 +2603,48 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 {editorMode === 'edit' ? 'Update' : 'Save'}
               </button>
             </div>
+
+            {/* Done task: first thing you see is its status, with one tap to change it */}
+            {editorMode === 'edit' && editorOriginalRef.current?.done && (
+              <div className="sm:pl-12">
+                {editorDone ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ok)]/40 bg-[var(--ok)]/10 px-4 py-2.5 text-sm">
+                    <span className="font-medium text-[var(--fg)]">✓ This task is done</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorDone(false);
+                        setAutoUnticked(false);
+                        doneDecidedRef.current = true;
+                      }}
+                      className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer"
+                    >
+                      Mark as not done
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    key={autoUnticked ? 'auto' : 'manual'}
+                    className="animate-task-land flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warn)]/50 bg-[var(--warn)]/10 px-4 py-2.5 text-sm"
+                  >
+                    <span className="font-medium text-[var(--fg)]">
+                      ↩ {autoUnticked ? 'Un-ticked because you edited it' : 'Will be saved as not done'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorDone(true);
+                        setAutoUnticked(false);
+                        doneDecidedRef.current = true;
+                      }}
+                      className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer"
+                    >
+                      Keep it done
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Date row: quick day chips first, calendar second, repeat chip last */}
             <div className="grid gap-2.5 sm:pl-12">
@@ -2458,7 +2690,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       }}
                     >
                       <Calendar className="w-4 h-4" />
-                      <span>{isCustom && meta ? `${meta.dayNum} ${meta.monthShort} ${editorDate.slice(0, 4)}` : 'Pick date'}</span>
+                      <span>{isCustom && meta ? `${meta.dayNum} ${meta.monthShort}` : 'Pick date'}</span>
                       <input
                         ref={editorDateInputRef}
                         type="date"
@@ -2471,7 +2703,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   );
                 })()}
 
-                {editorMode === 'edit' && (
+                {editorMode === 'edit' && !editorOriginalRef.current?.done && (
                   <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] cursor-pointer">
                     <input
                       type="checkbox"
@@ -2557,7 +2789,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                         <label className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer">
                           <Calendar className="w-4 h-4 text-[var(--mut)]" />
                           <span>
-                            Starts {startMeta.dayNum} {startMeta.monthShort} {start.slice(0, 4)}
+                            Starts {startMeta.dayNum} {startMeta.monthShort}
                           </span>
                           <input
                             type="date"
@@ -2613,7 +2845,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                       <p className="text-xs text-[var(--mut)]">
                         {plan.every === 0
                           ? 'Every day, until you stop it.'
-                          : `${plan.count} tasks: ${startMeta.dayNum} ${startMeta.monthShort} → ${lastMeta.dayNum} ${lastMeta.monthShort} ${last.slice(0, 4)}`}
+                          : `${plan.count} tasks: ${startMeta.dayNum} ${startMeta.monthShort} → ${lastMeta.dayNum} ${lastMeta.monthShort}`}
                       </p>
                     )}
                   </div>
@@ -2639,7 +2871,10 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                           <button
                             key={tName}
                             type="button"
-                            onClick={() => setEditorTag(selected ? '' : tName)}
+                            onClick={() => {
+                              setEditorTag(selected ? '' : tName);
+                              markEdited();
+                            }}
                             aria-pressed={selected}
                             style={
                               selected
@@ -2678,26 +2913,32 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                     <textarea
                       rows={6}
                       value={editorNotes}
-                      onChange={(e) => setEditorNotes(e.target.value)}
+                      onChange={(e) => {
+                        setEditorNotes(e.target.value);
+                        markEdited();
+                      }}
                       placeholder="Checklist items, task details, or notes…"
                       className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] resize-y leading-relaxed"
                     />
                   </div>
                 </div>
 
-                {/* 3. Meeting or Reference Link Row (Optional) */}
+                {/* 3. Note: what happened (shows on the card and in the Report) */}
                 <div className="flex items-start gap-3">
-                  <Video className="w-4 h-4 mt-2.5 text-[var(--warn)] shrink-0" />
+                  <StickyNote className="w-4 h-4 mt-2.5 text-[var(--warn)] shrink-0" />
                   <div className="flex-1 min-w-0 grid gap-1.5">
                     <label className="text-xs font-medium text-[var(--mut)]">
-                      Meeting or reference link (optional)
+                      Note <span className="font-normal">· what happened (shows in Report)</span>
                     </label>
-                    <input
-                      type="url"
-                      value={editorLink}
-                      onChange={(e) => setEditorLink(e.target.value)}
-                      placeholder="https://meet.google.com/..."
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)]"
+                    <textarea
+                      rows={2}
+                      value={editorNote}
+                      onChange={(e) => {
+                        setEditorNote(e.target.value);
+                        markEdited();
+                      }}
+                      placeholder="e.g. Client replied: no longer needs the service"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] resize-y"
                     />
                   </div>
                 </div>
@@ -2720,8 +2961,62 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 )}
               </div>
 
-              {/* Bottom action: one main button */}
+              {/* Questions asked on save / delete (one at a time, plain words) */}
+              {editorPrompt && (
+                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--warn)]/50 bg-[var(--warn)]/10 px-4 py-3 text-sm">
+                  <span className="flex-1 min-w-0 text-[var(--fg)]">
+                    {editorPrompt === 'scope' && 'This task repeats. Change the name, description and tag for:'}
+                    {editorPrompt === 'done' && 'This task was marked done. Save it as not done?'}
+                    {editorPrompt === 'delete' &&
+                      (editingTask?.repeatId
+                        ? `This task repeats. Delete all ${tasks.filter((t) => t.repeatId === editingTask.repeatId).length} entries of it?`
+                        : 'Delete this task completely?')}
+                  </span>
+                  {editorPrompt === 'scope' && (
+                    <>
+                      <button type="button" onClick={() => answerPrompt({ scope: 'one' })} className="px-4 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer">
+                        This entry only
+                      </button>
+                      <button type="button" onClick={() => answerPrompt({ scope: 'all' })} className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[var(--pri-bg)] text-[var(--pri-fg)] cursor-pointer">
+                        All entries
+                      </button>
+                    </>
+                  )}
+                  {editorPrompt === 'done' && (
+                    <>
+                      <button type="button" onClick={() => answerPrompt({ keepDone: true })} className="px-4 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer">
+                        Keep it done
+                      </button>
+                      <button type="button" onClick={() => answerPrompt({ keepDone: false })} className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[var(--pri-bg)] text-[var(--pri-fg)] cursor-pointer">
+                        Mark as not done
+                      </button>
+                    </>
+                  )}
+                  {editorPrompt === 'delete' && (
+                    <>
+                      <button type="button" onClick={() => setEditorPrompt(null)} className="px-4 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--fg)] cursor-pointer">
+                        Cancel
+                      </button>
+                      <button type="button" onClick={deleteFromEditor} className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[var(--bad)] text-white cursor-pointer">
+                        {editingTask?.repeatId ? 'Delete all' : 'Delete'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Bottom: small Delete on the left, main Update on the right */}
               <div className="flex flex-wrap items-center justify-end gap-3">
+                {editorMode === 'edit' && (
+                  <button
+                    type="button"
+                    onClick={() => setEditorPrompt('delete')}
+                    className="mr-auto inline-flex items-center gap-1.5 px-2 py-1.5 text-xs text-[var(--mut)] hover:text-[var(--bad)] cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete task
+                  </button>
+                )}
                 {repeatWarn && <span className="text-xs text-[var(--mut)]">Choose OK or Cancel on the warning above first</span>}
                 <button
                   type="submit"
