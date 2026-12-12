@@ -1,0 +1,104 @@
+// Date helpers. Dates are plain 'YYYY-MM-DD' strings everywhere in the app.
+
+function toLocalIso(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** Today's date on the user's own device (not UTC). */
+export const TODAY = toLocalIso(new Date());
+
+export function addDays(isoDate: string, delta: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+// Same day-of-month, N months later. 31st falls back to the last day of shorter months.
+export function addMonthsKeepDay(isoDate: string, delta: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m - 1 + delta + 1, 0)).getUTCDate();
+  const dt = new Date(Date.UTC(y, m - 1 + delta, Math.min(d, lastDay)));
+  return dt.toISOString().slice(0, 10);
+}
+
+export const REPEAT_CHOICES = [3, 6, 12] as const;
+
+export function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return dt.toISOString().slice(0, 7);
+}
+
+export function formatMonthTitle(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, 1));
+  return dt.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function getMonthGridCells(ym: string): Array<{
+  date: string;
+  dayNum: number;
+  inCurrentMonth: boolean;
+  isBaseToday: boolean;
+}> {
+  const [y, m] = ym.split('-').map(Number);
+  const firstDay = new Date(Date.UTC(y, m - 1, 1));
+  const lastDay = new Date(Date.UTC(y, m, 0));
+  const startMonOffset = (firstDay.getUTCDay() + 6) % 7;
+  const totalDays = lastDay.getUTCDate();
+  const totalCells = Math.ceil((startMonOffset + totalDays) / 7) * 7;
+
+  const cells: Array<{
+    date: string;
+    dayNum: number;
+    inCurrentMonth: boolean;
+    isBaseToday: boolean;
+  }> = [];
+
+  for (let i = 0; i < totalCells; i++) {
+    const dt = new Date(Date.UTC(y, m - 1, 1 - startMonOffset + i));
+    const iso = dt.toISOString().slice(0, 10);
+    cells.push({
+      date: iso,
+      dayNum: dt.getUTCDate(),
+      inCurrentMonth: dt.getUTCMonth() === m - 1 && dt.getUTCFullYear() === y,
+      isBaseToday: iso === TODAY,
+    });
+  }
+  return cells;
+}
+
+export function formatDayHeader(isoDate: string): {
+  dayNum: string;
+  monthWeekday: string;
+  fullPretty: string;
+  monthShort: string;
+  isBaseToday: boolean;
+} {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const weekday = dt.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+  const weekdayLong = dt.toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
+  const monthShort = dt.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+  return {
+    dayNum: String(d),
+    monthShort,
+    monthWeekday: `${monthShort} ${y} · ${weekday}`,
+    fullPretty: `${weekdayLong}, ${d} ${monthShort} ${y}`,
+    isBaseToday: isoDate === TODAY,
+  };
+}
+
+export function formatThreeDayRange(days: string[]): string {
+  if (days.length === 0) return '';
+  const first = formatDayHeader(days[0]);
+  const last = formatDayHeader(days[days.length - 1]);
+  if (first.monthShort === last.monthShort) {
+    return `${first.dayNum}–${last.dayNum} ${first.monthShort}`;
+  }
+  return `${first.dayNum} ${first.monthShort} – ${last.dayNum} ${last.monthShort}`;
+}
+

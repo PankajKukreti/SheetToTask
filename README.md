@@ -1,0 +1,106 @@
+# SheetToTask
+
+A free, simple task planner, laid out like Google Keep and Google Calendar.
+Add a task in one screen, see your next 3 days at a glance, and check a monthly report.
+
+**▶ Try it:** https://pankajkukreti.github.io/SheetToTask/
+
+> Free sample · nothing to install · your tasks stay on your own device.
+> Want your tasks on every device? [Make it yours](#make-it-yours) in about 10 minutes.
+
+---
+
+## What it does
+
+- **3-Day, Split, Month and Report views.** Use the arrows, keyboard ← →, or swipe.
+- **One Create screen** with Today / Tomorrow / day after chips, a date picker, a tag, notes and a meeting link.
+- **Monthly repeat** for bills and EMIs: 3 months, 6 months or 1 year. Each month is ticked off on its own.
+- **Overdue strip:** unticked tasks from earlier days, with one-tap "Move to today".
+- **Drag and drop** tasks between days, Google Keep-style checkboxes, and a "Completed" tray for each day.
+- **Report:** done vs open, overdue, and a donut and bars by tag (Work, Shopping, Utility…).
+- **Import:** `.csv` files, or calendar files (`.ics`) from Google Calendar, Outlook or Apple Calendar. Pick several files to merge them; duplicates are skipped.
+- **Export:** CSV that opens in Excel or Google Sheets.
+- **Themes:** Light, Dim and Darker. Works on phones, with a round + button at the bottom-right.
+- **Shortcut:** press **N** anywhere to create a task.
+
+## Where your data lives
+
+| How you use it | Where tasks are saved | Who can see them |
+|---|---|---|
+| The demo link above | Your browser on that device | Only you |
+| Your own copy with Firebase ("Make it yours") | Your own Firebase project | Only you, after signing in with Google |
+
+Tip: on the demo, use **Export** now and then as a backup. Clearing the browser's data also clears the tasks.
+
+---
+
+## Make it yours
+
+You get your own copy, on your own GitHub, with optional sync across your phone and computer. You don't need any coding.
+
+### 1. Copy the project
+1. Click **Fork** (top-right of this page) → **Create fork**.
+2. In your fork: **Settings → Pages → Source: Deploy from a branch → Branch: `main`, folder: `/docs` → Save**.
+3. After a minute your app is live at `https://YOUR-NAME.github.io/SheetToTask/`.
+
+At this point it already works and saves tasks on each device. Stop here if that's all you need.
+
+### 2. (Optional) Sync across devices with Firebase. It's free.
+1. Go to [console.firebase.google.com](https://console.firebase.google.com) → **Add project** (Google Analytics is not needed).
+2. **Build → Authentication → Get started → Google → Enable → Save.**
+3. **Authentication → Settings → Authorized domains → Add domain:** `YOUR-NAME.github.io`
+4. **Build → Firestore Database → Create database** → pick a location near you → **Production mode**.
+5. In Firestore, open the **Rules** tab, paste everything from [`firestore.rules`](firestore.rules), and click **Publish**.
+6. **Project settings (⚙) → Your apps → Web (`</>`)** → give it a name → **Register**. Copy the `firebaseConfig` values.
+7. In your GitHub fork, open **`docs/firebase-config.js`** → ✏️ Edit. Replace `null` with your values:
+   ```js
+   window.SHEETTOTASK_FIREBASE = {
+     apiKey: "AIza...",
+     authDomain: "your-project.firebaseapp.com",
+     projectId: "your-project",
+     appId: "1:1234567890:web:abc123"
+   };
+   ```
+   Then **Commit changes**. Also paste the same values into `public/firebase-config.js` if you ever rebuild.
+8. Open your app. A **Sign in to sync** button now appears at the top.
+
+These Firebase values are safe to keep in a public repo. The rules in `firestore.rules` make sure each signed-in person can only read and write their own tasks.
+
+---
+
+## For developers
+
+```bash
+npm install
+npm run dev     # local preview
+npm run build   # builds into docs/ (what GitHub Pages serves)
+```
+
+React + TypeScript + Vite + Tailwind. Firebase is loaded from Google's CDN only when `firebase-config.js` is filled in.
+
+```
+src/
+  App.tsx                  page wrapper (dark mode)
+  types.ts                 the task row shape
+  components/
+    TaskBoard.tsx          main screen: views, drag & drop, Create/Edit screen
+    TaskReport.tsx         monthly report
+    ImportDialog.tsx       .csv / .ics import with duplicate check
+    SyncButton.tsx         sign in / synced status
+  data/
+    sampleTasks.ts         demo tasks (dates relative to today)
+    cloudSync.ts           optional Firebase sync
+  lib/
+    dates.ts  tags.ts  taskText.tsx  csv.ts  importers.ts
+public/firebase-config.js  optional sync settings
+firestore.rules            database security rules
+```
+
+**Task format** (CSV, and each task in Firestore): `Date (YYYY-MM-DD) · Done (TRUE/FALSE) · Tag · Task & Detail · Repeat`.
+Import also accepts day-first dates like `31-12-2026` or `31/12/2026`.
+
+## License
+
+MIT. Free to use, change and share. See [LICENSE](LICENSE).
+
+Made by [Pankaj Kukreti](https://pankajkukreti.com/).
