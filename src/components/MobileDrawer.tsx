@@ -96,7 +96,7 @@ export function MobileDrawer({
 
   const calendarViews: Array<{ id: MobileViewChoice; label: string; icon: typeof CalendarDays }> = [
     { id: 'day', label: 'Day', icon: CalendarDays },
-    { id: 'month', label: 'Month', icon: Calendar },
+    { id: 'month', label: 'Month & Schedule', icon: Calendar },
   ];
 
   const overviewViews: Array<{ id: MobileViewChoice; label: string; icon: typeof PieChart }> = [
@@ -334,14 +334,14 @@ export function MobileDrawer({
                 )}
               </button>
 
-              {!isInstalled && (isInstallable || isIOS) && (
+              {!isInstalled && (
                 <button
                   type="button"
                   onClick={async () => {
                     if (isInstallable) {
                       await install();
                       onClose();
-                    } else if (isIOS) {
+                    } else {
                       onClose();
                       setShowIOSGuide(true);
                     }
@@ -354,11 +354,9 @@ export function MobileDrawer({
               )}
             </div>
 
-            {sync.available && (
-              <div className="px-4 py-3 border-t border-[var(--line)]">
-                <SyncButton sync={sync} />
-              </div>
-            )}
+            <div className="px-4 py-3 border-t border-[var(--line)]">
+              <SyncButton sync={sync} />
+            </div>
 
             {/* About section (replaces repeated page footer on phone) */}
             <div className="mt-auto px-5 py-4 border-t border-[var(--line)] text-xs text-[var(--mut)] leading-relaxed grid gap-1.5">
@@ -406,9 +404,9 @@ export function MobileDrawer({
           <div className="w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--panel)] text-[var(--fg)] p-5 grid gap-3 shadow-xl">
             <h3 className="text-base font-semibold">Add SheetToTask to Home screen</h3>
             <p className="text-sm text-[var(--mut)] leading-relaxed">
-              1. Tap the <strong>Share</strong> button in Safari&apos;s toolbar.
-              <br />
-              2. Scroll down and tap <strong>Add to Home Screen</strong>.
+              <b>iPhone / iPad (Safari):</b> Tap <strong>Share</strong> &rarr; <strong>Add to Home Screen</strong>.<br />
+              <b>Android / Desktop (Chrome / Edge):</b> Tap the install icon in the address bar or <strong>⋮ &rarr; Install app / Add to Home screen</strong>.<br /><br />
+              <span className="text-xs">Tip: If you connected a DIY Google Sheet, keep opening your standalone GitHub Pages link for the custom app icon &amp; offline PWA support.</span>
             </p>
             <button
               type="button"

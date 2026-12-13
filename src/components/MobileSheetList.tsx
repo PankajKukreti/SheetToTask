@@ -5,6 +5,7 @@ import { getTagCardStyle, getTagColorVar } from '../lib/tags';
 import { splitTitleAndDetail } from '../lib/taskText';
 import { RoundCheckButton } from './RoundCheckButton';
 import { TaskAttachmentView } from './TaskAttachmentView';
+import { ChecklistCardBlock } from './ChecklistCardBlock';
 
 interface MobileSheetListProps {
   rows: SimpleTaskRow[];
@@ -61,6 +62,7 @@ export function MobileSheetList({
               {detail.replace(/\n/g, ' · ')}
             </div>
           )}
+          <ChecklistCardBlock items={row.checklist} taskDone={row.done} maxItems={3} />
           {row.note && (
             <div className="text-xs text-[var(--fg)]/80 line-clamp-2 break-words">📝 {row.note}</div>
           )}

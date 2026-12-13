@@ -5,6 +5,7 @@ import { getTagCardStyle, getTagColorVar } from '../lib/tags';
 import { highlightMatch, splitTitleAndDetail } from '../lib/taskText';
 import { RoundCheckButton } from './RoundCheckButton';
 import { TaskAttachmentView } from './TaskAttachmentView';
+import { ChecklistCardBlock } from './ChecklistCardBlock';
 
 interface MobileSearchOverlayProps {
   open: boolean;
@@ -120,6 +121,7 @@ export function MobileSearchOverlay({
                         {highlightMatch(detail.replace(/\n/g, ' · '), trimmed)}
                       </div>
                     )}
+                    <ChecklistCardBlock items={r.checklist} taskDone={r.done} maxItems={3} />
                     {r.note && (
                       <div className="text-xs text-[var(--fg)]/80 line-clamp-2 break-words">
                         📝 {highlightMatch(r.note, trimmed)}

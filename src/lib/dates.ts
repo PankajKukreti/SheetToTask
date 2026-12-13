@@ -25,24 +25,27 @@ export function addMonthsKeepDay(isoDate: string, delta: number): string {
 }
 
 /**
- * Repeat plans. `every` = months between copies; 0 means every day.
+ * Repeat plans. `every`: 0 = every day, 7 = every week, else months between copies.
  * `count` = copies created ahead. Daily keeps rolling forward (DAILY_AHEAD days) until stopped.
  */
 export const DAILY_AHEAD = 30;
 export const REPEAT_PLANS = [
   { every: 0, label: 'Every day', short: 'Daily', count: DAILY_AHEAD },
+  { every: 7, label: 'Every week', short: 'Weekly', count: 12 },
   { every: 1, label: 'Every month', short: 'Monthly', count: 12 },
   { every: 3, label: 'Every 3 months', short: 'Every 3 months', count: 4 },
   { every: 12, label: 'Every year', short: 'Yearly', count: 5 },
 ] as const;
 
 export function repeatPlan(every?: number) {
-  return REPEAT_PLANS.find((p) => p.every === (every ?? 1)) || REPEAT_PLANS[1];
+  return REPEAT_PLANS.find((p) => p.every === (every ?? 1)) || REPEAT_PLANS[2];
 }
 
 /** Date of copy number i (0 = first) for a plan. */
 export function repeatDate(start: string, every: number, i: number): string {
-  return every === 0 ? addDays(start, i) : addMonthsKeepDay(start, i * every);
+  if (every === 0) return addDays(start, i);
+  if (every === 7) return addDays(start, i * 7);
+  return addMonthsKeepDay(start, i * every);
 }
 
 /** Daily repeats are habits: a missed day is not "overdue". */
@@ -74,6 +77,14 @@ export function formatMonthShort(ym: string): string {
   const dt = new Date(Date.UTC(y, m - 1, 1));
   const name = dt.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
   return String(y) === TODAY.slice(0, 4) ? name : `${name} '${String(y).slice(2)}`;
+}
+
+/** Consistent short phone top-bar month label across Day, Schedule/Month & Report: e.g. "Dec '26", "Jan '27". */
+export function formatMobileTopMonth(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, 1));
+  const name = dt.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+  return `${name} '${String(y).slice(2)}`;
 }
 
 export function getMonthGridCells(ym: string): Array<{
@@ -141,4 +152,3 @@ export function formatThreeDayRange(days: string[]): string {
   }
   return `${first.dayNum} ${first.monthShort} – ${last.dayNum} ${last.monthShort}`;
 }
-

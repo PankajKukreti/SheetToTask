@@ -50,7 +50,7 @@ export function RepeatingPanel({ tasks, today, renderTagBadge, onOpen, onClose }
 
       {rows.length === 0 ? (
         <p className="text-sm text-[var(--mut)] break-words">
-          No repeating tasks yet. In Create, tap <b>↻ Doesn't repeat</b> and pick every month, every 3 months or every year.
+          No repeating tasks yet. In Create, tap <b>↻ Doesn't repeat</b> and pick every day, every week, every month, every 3 months or every year.
         </p>
       ) : (
         <div className="flex flex-col gap-2 min-w-0">

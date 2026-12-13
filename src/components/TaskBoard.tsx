@@ -10,7 +10,7 @@ import { MobileSheetList } from './MobileSheetList';
 import { MobileSearchOverlay } from './MobileSearchOverlay';
 import { RoundCheckButton } from './RoundCheckButton';
 import { PhotoLightboxModal, TaskAttachmentView } from './TaskAttachmentView';
-import { APP_VERSION, type SimpleTaskRow, type SortMode } from '../types';
+import { APP_VERSION, type ChecklistItem, type SimpleTaskRow, type SortMode } from '../types';
 import { getTagCardStyle, getTagColorVar, PRESET_TAGS } from '../lib/tags';
 import {
   TODAY,
@@ -24,12 +24,15 @@ import {
   formatMonthTitle,
   formatMonthNameOnly,
   formatMonthShort,
+  formatMobileTopMonth,
   getMonthGridCells,
   formatDayHeader,
   formatThreeDayRange,
 } from '../lib/dates';
 import { splitTitleAndDetail, extractUrls, renderDetailWithLinks, renderTextWithLinks, highlightMatch } from '../lib/taskText';
 import { buildFourColumnCsv, sortTasksList } from '../lib/csv';
+import { makeChecklistId, resetChecklistForRepeat, formatTaskAsPlainText } from '../lib/checklist';
+import { ChecklistCardBlock } from './ChecklistCardBlock';
 import { compressImageFile } from '../lib/media';
 import { fetchLinkPreview, normalizeHttpUrl, type LinkPreviewData } from '../lib/linkPreview';
 import { SAMPLE_TASKS } from '../data/sampleTasks';
@@ -37,11 +40,13 @@ import { useCloudSync } from '../data/cloudSync';
 import {
   Calendar,
   Check,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   ChevronUp,
   Columns2,
+  Copy,
   Download,
   ExternalLink,
   GripVertical,
@@ -51,6 +56,7 @@ import {
   ListChecks,
   Loader2,
   Menu,
+  Mic,
   Moon,
   Pin,
   Plus,
@@ -87,6 +93,8 @@ type BoardViewMode = 'split' | '3day' | 'month' | 'report';
 const STORAGE_KEY = 'sheettotask.tasks.v1';
 const THEME_STORAGE_KEY = 'sheettotask.theme';
 const LAST_TAG_KEY = 'sheettotask.lastTag';
+const NAV_STORAGE_KEY = 'sheettotask.nav.v1';
+const DRAFT_STORAGE_KEY = 'sheettotask.draft.v1';
 const MAX_CALENDAR_TASKS = 3;
 
 interface TaskBoardProps {
@@ -130,10 +138,29 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     })()
   );
 
-  const [viewMode, setViewMode] = useState<BoardViewMode>('3day');
-  const [selectedDate, setSelectedDate] = useState<string>(TODAY);
-  const [windowStart, setWindowStart] = useState<string>(addDays(TODAY, -1)); // today sits in the middle
-  const [monthCursor, setMonthCursor] = useState<string>(TODAY.slice(0, 7));
+  const savedNav = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) || 'null');
+    } catch {
+      return null;
+    }
+  }, []);
+  const [viewMode, setViewMode] = useState<BoardViewMode>(() =>
+    savedNav?.viewMode && ['split', '3day', 'month', 'report'].includes(savedNav.viewMode) ? savedNav.viewMode : '3day'
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    typeof savedNav?.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(savedNav.selectedDate) ? savedNav.selectedDate : TODAY
+  );
+  const [windowStart, setWindowStart] = useState<string>(() =>
+    typeof savedNav?.windowStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(savedNav.windowStart)
+      ? savedNav.windowStart
+      : addDays(TODAY, -1)
+  );
+  const [monthCursor, setMonthCursor] = useState<string>(() =>
+    typeof savedNav?.monthCursor === 'string' && /^\d{4}-\d{2}$/.test(savedNav.monthCursor)
+      ? savedNav.monthCursor
+      : TODAY.slice(0, 7)
+  );
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState<boolean>(false);
@@ -148,7 +175,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null);
   const [justDroppedId, setJustDroppedId] = useState<string | null>(null);
   const [showCompletedByDay, setShowCompletedByDay] = useState<Record<string, boolean>>({});
-  const [showSheetView, setShowSheetView] = useState(false);
+  const [showSheetView, setShowSheetView] = useState<boolean>(() => Boolean(savedNav?.showSheetView));
 
   // Quick 1-line inline title composer (Keep Panel & 3-Day column)
 
@@ -159,6 +186,13 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const [editorDone, setEditorDone] = useState<boolean>(false);
   const [editorTag, setEditorTag] = useState<string>('Work');
   const [editorTitle, setEditorTitle] = useState<string>('');
+  const [editorChecklist, setEditorChecklist] = useState<ChecklistItem[]>([]);
+  const [newCheckItemText, setNewCheckItemText] = useState<string>('');
+  const [showCompletedChecklist, setShowCompletedChecklist] = useState<boolean>(false);
+  const [showNoteField, setShowNoteField] = useState<boolean>(false);
+  const [showLinkField, setShowLinkField] = useState<boolean>(false);
+  const [copiedTaskToast, setCopiedTaskToast] = useState<boolean>(false);
+  const [confirmBackPrompt, setConfirmBackPrompt] = useState<boolean>(false);
   const [editorNote, setEditorNote] = useState<string>(''); // what happened (shown in Report)
   const [editorPinned, setEditorPinned] = useState<boolean>(false);
   const [editorPhoto, setEditorPhoto] = useState<string | undefined>(undefined);
@@ -181,11 +215,20 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const editorOriginalRef = useRef<{
     title: string;
     note: string;
+    checklistJson: string;
     tag: string;
+    date: string;
+    pinned: boolean;
     done: boolean;
     photo?: string;
     link?: string;
   } | null>(null);
+  const [saveToast, setSaveToast] = useState<{
+    kind: 'saving' | 'syncing' | 'saved' | 'error';
+    text: string;
+  } | null>(null);
+  const saveToastTimerRef = useRef<number | null>(null);
+  const slowSaveTimerRef = useRef<number | null>(null);
   const [autoUnticked, setAutoUnticked] = useState(false); // a done task was edited, so it was un-ticked
   const doneDecidedRef = useRef(false); // user already chose done / not done in the banner
   type EditorPrompt = 'scope' | 'done' | 'delete';
@@ -252,6 +295,23 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [desktopSelectedIds.length, editorMode]);
 
+  const triggerLocalSavedToast = () => {
+    if (saveToastTimerRef.current) window.clearTimeout(saveToastTimerRef.current);
+    if (slowSaveTimerRef.current) window.clearTimeout(slowSaveTimerRef.current);
+    if (sync.mode === 'sheet' || sync.mode === 'firebase') {
+      setSaveToast({ kind: 'saving', text: 'Saving…' });
+      slowSaveTimerRef.current = window.setTimeout(() => {
+        setSaveToast((cur) => (cur && cur.kind === 'saving' ? { kind: 'syncing', text: 'Syncing with Sheet…' } : cur));
+      }, 1100);
+      return;
+    }
+    setSaveToast({ kind: 'saving', text: 'Saving…' });
+    saveToastTimerRef.current = window.setTimeout(() => {
+      setSaveToast({ kind: 'saved', text: 'Saved' });
+      saveToastTimerRef.current = window.setTimeout(() => setSaveToast(null), 1800);
+    }, 260);
+  };
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
@@ -260,6 +320,17 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
       setStorageWarning('Browser storage is full — remove older photos or export CSV to avoid losing changes.');
     }
   }, [tasks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        NAV_STORAGE_KEY,
+        JSON.stringify({ viewMode, showSheetView, selectedDate, monthCursor, windowStart })
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [viewMode, showSheetView, selectedDate, monthCursor, windowStart]);
 
   useEffect(() => {
     if (!editorMode) {
@@ -526,13 +597,19 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     setEditorDone(false);
     setEditorTag(lastTag || activeVisibleTag || 'Work');
     setEditorTitle('');
+    setEditorChecklist([]);
+    setNewCheckItemText('');
+    setShowCompletedChecklist(false);
     setEditorNote('');
+    setShowNoteField(false);
     setEditorPinned(false);
     setEditorPhoto(undefined);
     setEditorPhotoError(null);
     setEditorLink('');
+    setShowLinkField(false);
     setEditorLinkPreview(undefined);
     setEditorLinkLoading(false);
+    setConfirmBackPrompt(false);
     lastFetchedUrlRef.current = '';
     editorOriginalRef.current = null;
     setAutoUnticked(false);
@@ -546,24 +623,34 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const openTaskEditor = (task: SimpleTaskRow) => {
     const { title, detail } = splitTitleAndDetail(task.text);
     const combinedNote = [detail, task.note?.trim()].filter(Boolean).join('\n\n');
+    const checklist = task.checklist ? task.checklist.map((i) => ({ ...i })) : [];
     setEditorMode('edit');
     setEditorTaskId(task.id);
     setEditorDate(task.date);
     setEditorDone(task.done);
     setEditorTag(task.tag || '');
     setEditorTitle(title);
+    setEditorChecklist(checklist);
+    setNewCheckItemText('');
+    setShowCompletedChecklist(false);
     setEditorNote(combinedNote);
+    setShowNoteField(Boolean(combinedNote));
     setEditorPinned(!!task.pinned);
     setEditorPhoto(task.photo);
     setEditorPhotoError(null);
     setEditorLink(task.link || '');
+    setShowLinkField(Boolean(task.link));
     setEditorLinkPreview(task.linkPreview);
     setEditorLinkLoading(false);
+    setConfirmBackPrompt(false);
     lastFetchedUrlRef.current = task.link && task.linkPreview ? task.link : '';
     editorOriginalRef.current = {
       title,
       note: combinedNote,
+      checklistJson: JSON.stringify(checklist),
       tag: task.tag || '',
+      date: task.date,
+      pinned: !!task.pinned,
       done: task.done,
       photo: task.photo,
       link: task.link,
@@ -607,10 +694,24 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   // Unticked tasks from days before today
   const overdueTasks = tasks.filter((t) => !t.done && t.date < TODAY && !isDailyRepeat(t));
   const moveOverdueToToday = () => {
+    const snapshot = tasksRef.current;
+    const count = snapshot.filter((t) => !t.done && t.date < TODAY && !isDailyRepeat(t)).length;
+    if (count === 0) return;
     setTasks((prev) => {
       let order = prev.filter((t) => t.date === TODAY).length;
       return prev.map((t) => (!t.done && t.date < TODAY && !isDailyRepeat(t) ? { ...t, date: TODAY, order: ++order } : t));
     });
+    triggerLocalSavedToast();
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoDelete({
+      items: [],
+      restoreAll: snapshot,
+      label: `Moved ${count} overdue ${count === 1 ? 'task' : 'tasks'} to today`,
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoDelete(null);
+      undoTimerRef.current = null;
+    }, 5500);
   };
 
   const openTaskEditorRef = useRef(openTaskEditor);
@@ -799,6 +900,22 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   const toggleDone = (taskId: string) => {
     setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, done: !t.done } : t)));
+    triggerLocalSavedToast();
+  };
+
+  const toggleChecklistItem = (taskId: string, itemId: string) => {
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId || !t.checklist) return t;
+        return {
+          ...t,
+          checklist: t.checklist.map((item) =>
+            item.id === itemId ? { ...item, done: !item.done } : item
+          ),
+        };
+      })
+    );
+    triggerLocalSavedToast();
   };
 
   const deleteTasksWithUndo = (taskIds: string[]) => {
@@ -923,6 +1040,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
           done: i === 0 ? finalDone : false,
           tag: cleanTag || undefined,
           text: title,
+          ...(editorChecklist.length > 0 ? { checklist: i === 0 ? editorChecklist : resetChecklistForRepeat(editorChecklist) } : {}),
           ...(cleanNote ? { note: cleanNote } : {}),
           ...(i === 0 && editorPinned ? { pinned: true } : {}),
           ...(i === 0 && editorPhoto ? { photo: editorPhoto } : {}),
@@ -975,6 +1093,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               done: finalDone,
               tag: cleanTag || undefined,
               text: title,
+              checklist: editorChecklist.length > 0 ? editorChecklist : undefined,
               note: cleanNote || undefined,
               pinned: editorPinned || undefined,
               photo: editorPhoto || undefined,
@@ -1014,6 +1133,13 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
     if ((viewMode === 'month' || viewMode === 'split') && targetDate.slice(0, 7) !== monthCursor) {
       setMonthCursor(targetDate.slice(0, 7));
     }
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    triggerLocalSavedToast();
+    setConfirmBackPrompt(false);
     setEditorPrompt(null);
     saveChoicesRef.current = {};
     setEditorMode(null);
@@ -1029,8 +1155,17 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const deleteFromEditor = () => {
     const t = tasks.find((x) => x.id === editorTaskId);
     if (!t) return;
-    if (t.repeatId) setTasks((prev) => prev.filter((x) => x.repeatId !== t.repeatId));
-    else setTasks((prev) => prev.filter((x) => x.id !== t.id));
+    if (t.repeatId) {
+      const ids = tasks.filter((x) => x.repeatId === t.repeatId).map((x) => x.id);
+      deleteTasksWithUndo(ids);
+    } else {
+      deleteTasksWithUndo([t.id]);
+    }
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
     setEditorPrompt(null);
     setEditorMode(null);
   };
@@ -1072,6 +1207,199 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
   const repeatingCount = new Set(tasks.filter((t) => t.repeatId).map((t) => t.repeatId)).size;
   const sync = useCloudSync(tasks, setTasks);
 
+  useEffect(() => {
+    if (sync.mode === 'off') return;
+    if (sync.status === 'saving') {
+      if (saveToastTimerRef.current) window.clearTimeout(saveToastTimerRef.current);
+      if (slowSaveTimerRef.current) window.clearTimeout(slowSaveTimerRef.current);
+      setSaveToast({ kind: 'saving', text: 'Saving…' });
+      slowSaveTimerRef.current = window.setTimeout(() => {
+        setSaveToast((cur) => (cur && cur.kind === 'saving' ? { kind: 'syncing', text: 'Syncing with Sheet…' } : cur));
+      }, 1100);
+    } else if (sync.status === 'synced') {
+      if (slowSaveTimerRef.current) window.clearTimeout(slowSaveTimerRef.current);
+      setSaveToast((cur) => {
+        if (!cur) return cur;
+        return { kind: 'saved', text: sync.mode === 'sheet' ? 'Saved to Sheet' : 'Saved' };
+      });
+      if (saveToastTimerRef.current) window.clearTimeout(saveToastTimerRef.current);
+      saveToastTimerRef.current = window.setTimeout(() => setSaveToast(null), 1900);
+    } else if (sync.status === 'error') {
+      if (slowSaveTimerRef.current) window.clearTimeout(slowSaveTimerRef.current);
+      setSaveToast({ kind: 'error', text: 'Saved on device · Retry Sheet' });
+    }
+  }, [sync.status, sync.mode]);
+
+  const isEditorDirty = useMemo(() => {
+    if (!editorMode) return false;
+    if (editorMode === 'create') {
+      return Boolean(
+        editorTitle.trim() ||
+          editorChecklist.length > 0 ||
+          editorNote.trim() ||
+          editorLink.trim() ||
+          editorPhoto
+      );
+    }
+    const orig = editorOriginalRef.current;
+    if (!orig) return false;
+    return (
+      editorTitle.trim() !== orig.title ||
+      editorNote.trim() !== orig.note ||
+      JSON.stringify(editorChecklist) !== orig.checklistJson ||
+      editorTag.trim() !== orig.tag ||
+      editorDate !== orig.date ||
+      editorPinned !== orig.pinned ||
+      editorDone !== orig.done ||
+      editorPhoto !== orig.photo ||
+      (normalizeHttpUrl(editorLink) || undefined) !== orig.link
+    );
+  }, [
+    editorMode,
+    editorTitle,
+    editorNote,
+    editorChecklist,
+    editorTag,
+    editorDate,
+    editorPinned,
+    editorDone,
+    editorPhoto,
+    editorLink,
+  ]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (!d || (!d.title && !(d.checklist && d.checklist.length) && !d.note)) return;
+      if (d.mode === 'edit' && d.taskId) {
+        const match = tasksRef.current.find((t) => t.id === d.taskId);
+        if (match) {
+          openTaskEditor(match);
+          if (typeof d.title === 'string') setEditorTitle(d.title);
+          if (typeof d.note === 'string') {
+            setEditorNote(d.note);
+            if (d.note) setShowNoteField(true);
+          }
+          if (Array.isArray(d.checklist)) setEditorChecklist(d.checklist);
+          if (typeof d.link === 'string') {
+            setEditorLink(d.link);
+            if (d.link) setShowLinkField(true);
+          }
+        }
+      } else if (d.mode === 'create') {
+        openCreateScreen(d.date || TODAY);
+        if (typeof d.title === 'string') setEditorTitle(d.title);
+        if (typeof d.note === 'string') {
+          setEditorNote(d.note);
+          if (d.note) setShowNoteField(true);
+        }
+        if (Array.isArray(d.checklist)) setEditorChecklist(d.checklist);
+        if (typeof d.tag === 'string') setEditorTag(d.tag);
+      }
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!editorMode) return;
+    if (isEditorDirty) {
+      try {
+        localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            mode: editorMode,
+            taskId: editorTaskId,
+            date: editorDate,
+            title: editorTitle,
+            note: editorNote,
+            checklist: editorChecklist,
+            tag: editorTag,
+            link: editorLink,
+          })
+        );
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (editorMode !== 'edit' || !editorTaskId || !isEditorDirty || repeatWarn || editorPrompt) return;
+    const existing = tasksRef.current.find((t) => t.id === editorTaskId);
+    if (!existing) return;
+    const orig = editorOriginalRef.current;
+    const cleanTitle = editorTitle.trim();
+    if (!cleanTitle) return;
+    if (existing.repeatId && orig && (cleanTitle !== orig.title || editorTag.trim() !== orig.tag)) {
+      return;
+    }
+    if (autoUnticked && saveChoicesRef.current.keepDone === undefined) return;
+
+    const timer = window.setTimeout(() => {
+      const cleanNote = editorNote.trim();
+      const cleanLink = normalizeHttpUrl(editorLink) || undefined;
+      const cleanPreview = cleanLink ? editorLinkPreview : undefined;
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === editorTaskId
+            ? {
+                ...t,
+                date: editorDate || TODAY,
+                done: editorDone,
+                tag: editorTag.trim() || undefined,
+                text: cleanTitle,
+                checklist: editorChecklist.length > 0 ? editorChecklist : undefined,
+                note: cleanNote || undefined,
+                pinned: editorPinned || undefined,
+                photo: editorPhoto || undefined,
+                link: cleanLink,
+                linkPreview: cleanPreview,
+              }
+            : t
+        )
+      );
+      if (editorOriginalRef.current) {
+        editorOriginalRef.current = {
+          title: cleanTitle,
+          note: cleanNote,
+          checklistJson: JSON.stringify(editorChecklist),
+          tag: editorTag.trim(),
+          date: editorDate || TODAY,
+          pinned: editorPinned,
+          done: editorDone,
+          photo: editorPhoto,
+          link: cleanLink,
+        };
+      }
+      try {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+      triggerLocalSavedToast();
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [
+    editorMode,
+    editorTaskId,
+    editorDate,
+    editorTitle,
+    editorNote,
+    editorChecklist,
+    editorTag,
+    editorPinned,
+    editorDone,
+    editorPhoto,
+    editorLink,
+    editorLinkPreview,
+    isEditorDirty,
+    repeatWarn,
+    editorPrompt,
+    autoUnticked,
+  ]);
+
   const handleShareApp = async () => {
     const shareUrl = `${window.location.origin}${window.location.pathname}`;
     const shareData = {
@@ -1098,8 +1426,26 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
 
   // Android Back button closes the active screen/drawer instead of leaving the site
   const pushedHistoryRef = useRef(false);
-  const overlayRef = useRef({ lightboxPhoto, editorMode, mobileSearchOpen, mobileMenuOpen, importOpen, showRepeating });
-  overlayRef.current = { lightboxPhoto, editorMode, mobileSearchOpen, mobileMenuOpen, importOpen, showRepeating };
+  const discardAndCloseEditor = () => {
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    setConfirmBackPrompt(false);
+    setEditorMode(null);
+  };
+
+  const requestCloseEditor = () => {
+    if (isEditorDirty) {
+      setConfirmBackPrompt(true);
+      return;
+    }
+    discardAndCloseEditor();
+  };
+
+  const overlayRef = useRef({ lightboxPhoto, editorMode, mobileSearchOpen, mobileMenuOpen, importOpen, showRepeating, isEditorDirty });
+  overlayRef.current = { lightboxPhoto, editorMode, mobileSearchOpen, mobileMenuOpen, importOpen, showRepeating, isEditorDirty };
   const hasAnyOverlay = !!(lightboxPhoto || editorMode || mobileSearchOpen || mobileMenuOpen || importOpen || showRepeating);
 
   useEffect(() => {
@@ -1128,7 +1474,19 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
       pushedHistoryRef.current = false;
       const cur = overlayRef.current;
       if (cur.lightboxPhoto) setLightboxPhoto(null);
-      else if (cur.editorMode) setEditorMode(null);
+      else if (cur.editorMode) {
+        if (cur.isEditorDirty) {
+          setConfirmBackPrompt(true);
+          try {
+            window.history.pushState({ sheetToTaskOverlay: true }, '');
+            pushedHistoryRef.current = true;
+          } catch {
+            /* ignore */
+          }
+        } else {
+          setEditorMode(null);
+        }
+      }
       else if (cur.mobileSearchOpen) setMobileSearchOpen(false);
       else if (cur.mobileMenuOpen) setMobileMenuOpen(false);
       else if (cur.importOpen) setImportOpen(false);
@@ -1450,7 +1808,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 aria-expanded={!mobileMonthCollapsed}
                 className="min-h-[44px] inline-flex items-center gap-1 px-1.5 text-lg font-medium text-[var(--fg)] truncate cursor-pointer"
               >
-                <span className="truncate">{formatMonthNameOnly(monthCursor)}</span>
+                <span className="truncate">{formatMobileTopMonth(monthCursor)}</span>
                 {mobileMonthCollapsed ? (
                   <ChevronDown className="w-4 h-4 text-[var(--mut)] shrink-0" />
                 ) : (
@@ -1468,9 +1826,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-base font-medium text-[var(--fg)] truncate tabular-nums">
-                  {monthCursor.slice(0, 4) === TODAY.slice(0, 4)
-                    ? `${formatMonthShort(monthCursor)} ${TODAY.slice(0, 4)}`
-                    : formatMonthShort(monthCursor)}
+                  {formatMobileTopMonth(monthCursor)}
                 </span>
                 <button
                   type="button"
@@ -1490,9 +1846,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 className="min-h-[44px] inline-flex items-center gap-1 px-1.5 text-lg font-medium text-[var(--fg)] truncate cursor-pointer"
               >
                 <span className="truncate">
-                  {selectedDate.slice(0, 4) === TODAY.slice(0, 4)
-                    ? `${formatMonthShort(selectedDate.slice(0, 7))} ${TODAY.slice(0, 4)}`
-                    : formatMonthShort(selectedDate.slice(0, 7))}
+                  {formatMobileTopMonth(selectedDate.slice(0, 7))}
                 </span>
                 <ChevronDown className="w-4 h-4 text-[var(--mut)] shrink-0" />
               </button>
@@ -2375,8 +2729,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 sortMode={sortMode}
                 isTagVisible={isTagVisible}
                 onToggleDone={toggleDone}
+                onToggleChecklistItem={toggleChecklistItem}
                 onOpenTask={openTaskEditor}
                 onCreateTask={openCreateScreen}
+                onOpenDayView={(d) => {
+                  setSelectedDate(d);
+                  setWindowStart(addDays(d, -1));
+                  setViewMode('3day');
+                }}
                 onZoomPhoto={setLightboxPhoto}
                 renderTagBadge={renderTagBadge}
               />
@@ -2502,6 +2862,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                                 {title}
                               </div>
                               {renderDetailWithLinks(detail)}
+                              <ChecklistCardBlock
+                                items={task.checklist}
+                                taskDone={task.done}
+                                onToggleItem={(itemId) => toggleChecklistItem(task.id, itemId)}
+                              />
                               <TaskAttachmentView
                                 photo={task.photo}
                                 link={task.link}
@@ -2873,6 +3238,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 isTagVisible={isTagVisible}
                 justDroppedId={justDroppedId}
                 onToggleDone={toggleDone}
+                onToggleChecklistItem={toggleChecklistItem}
                 onToggleDoneMany={toggleDoneMany}
                 onTogglePinMany={togglePinMany}
                 onDeleteMany={deleteTasksWithUndo}
@@ -3084,6 +3450,11 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                                     {title}
                                   </div>
                                   {renderDetailWithLinks(detail)}
+                                  <ChecklistCardBlock
+                                    items={task.checklist}
+                                    taskDone={task.done}
+                                    onToggleItem={(itemId) => toggleChecklistItem(task.id, itemId)}
+                                  />
                                   {task.note && (
                                     <div className="mt-1 text-xs leading-snug text-[var(--fg)]/80 whitespace-pre-wrap break-words">
                                       📝 {renderTextWithLinks(task.note)}
@@ -3351,8 +3722,14 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                 sortMode={sortMode}
                 isTagVisible={isTagVisible}
                 onToggleDone={toggleDone}
+                onToggleChecklistItem={toggleChecklistItem}
                 onOpenTask={openTaskEditor}
                 onCreateTask={openCreateScreen}
+                onOpenDayView={(d) => {
+                  setSelectedDate(d);
+                  setWindowStart(addDays(d, -1));
+                  setViewMode('3day');
+                }}
                 onZoomPhoto={setLightboxPhoto}
                 renderTagBadge={renderTagBadge}
               />
@@ -3711,7 +4088,7 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               <div className="flex items-center justify-between gap-2 sm:gap-3">
                 <button
                   type="button"
-                  onClick={() => setEditorMode(null)}
+                  onClick={requestCloseEditor}
                   aria-label="Close editor"
                   className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-full hover:bg-[var(--panel)] text-[var(--mut)] hover:text-[var(--fg)] cursor-pointer shrink-0"
                 >
@@ -4092,71 +4469,277 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
                   </div>
                 </div>
 
-                {/* 2. Note (details, links, or what happened — shows on card and in Report) */}
+                {/* 2. Checklist Box (Google Keep style — unlimited sub-items) */}
                 <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
-                  <StickyNote className="w-4 h-4 mt-1 sm:mt-2.5 text-[var(--warn)] shrink-0" />
-                  <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                    <label className="hidden sm:block text-xs font-medium text-[var(--mut)]">
-                      Note <span className="font-normal">· details, links, or what happened (shows in Report)</span>
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={editorNote}
-                      onChange={(e) => {
-                        setEditorNote(e.target.value);
-                        markEdited();
-                      }}
-                      placeholder="Add note, details, links, or what happened…"
-                      className="w-full min-w-0 px-0 sm:px-3.5 py-0.5 sm:py-2.5 text-sm rounded-none sm:rounded-xl border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] resize-y leading-relaxed outline-none placeholder:text-[var(--mut)]/75"
-                    />
-                  </div>
-                </div>
-
-                {/* 4. Quick Link + Open Graph Preview Row */}
-                <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
-                  <Link2 className="w-4 h-4 mt-1.5 sm:mt-2.5 text-[var(--c1)] shrink-0" />
+                  <CheckSquare className="w-4 h-4 mt-1.5 sm:mt-2.5 text-[var(--c1)] shrink-0" />
                   <div className="flex-1 min-w-0 flex flex-col gap-2">
-                    <label className="hidden sm:block text-xs font-medium text-[var(--mut)]">
-                      Quick link <span className="font-normal">· fetches preview image when available</span>
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-[var(--mut)]">
+                        Checklist <span className="font-normal">· add as many steps or points as you like</span>
+                      </label>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--mut)]">
+                        <Mic className="w-3 h-3 text-[var(--c1)] shrink-0" />
+                        <span>Voice typing: <b>Win + H</b> (PC) or keyboard mic (mobile)</span>
+                      </span>
+                    </div>
+
                     <div className="flex items-center gap-2 min-w-0">
+                      <Plus className="w-4 h-4 text-[var(--mut)] shrink-0" />
                       <input
-                        type="url"
-                        value={editorLink}
-                        onChange={(e) => {
-                          setEditorLink(e.target.value);
-                          markEdited();
+                        type="text"
+                        value={newCheckItemText}
+                        onChange={(e) => setNewCheckItemText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const clean = newCheckItemText.trim();
+                            if (!clean) return;
+                            setEditorChecklist((prev) => [
+                              ...prev,
+                              { id: makeChecklistId(), text: clean, done: false },
+                            ]);
+                            setNewCheckItemText('');
+                            markEdited();
+                          }
                         }}
-                        placeholder="Paste a quick link (article, YouTube, doc…)"
+                        placeholder="List item… (press Enter to add)"
                         className="flex-1 min-w-0 px-0 sm:px-3 py-1 sm:py-2 text-sm rounded-none sm:rounded-lg border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] outline-none placeholder:text-[var(--mut)]/75"
                       />
-                      {editorLinkLoading && (
-                        <Loader2 className="w-4 h-4 text-[var(--c1)] animate-spin shrink-0" />
-                      )}
-                      {editorLink && (
+                      {newCheckItemText.trim() && (
                         <button
                           type="button"
                           onClick={() => {
-                            setEditorLink('');
-                            setEditorLinkPreview(undefined);
-                            lastFetchedUrlRef.current = '';
+                            const clean = newCheckItemText.trim();
+                            if (!clean) return;
+                            setEditorChecklist((prev) => [
+                              ...prev,
+                              { id: makeChecklistId(), text: clean, done: false },
+                            ]);
+                            setNewCheckItemText('');
                             markEdited();
                           }}
-                          aria-label="Clear link"
-                          className="p-1.5 rounded-full text-[var(--mut)] hover:text-[var(--fg)] hover:bg-[var(--bg)] cursor-pointer shrink-0 transition-colors duration-500 ease-in-out"
+                          className="px-3 py-1 text-xs font-semibold rounded-full bg-[var(--c1)]/15 text-[var(--c1)] cursor-pointer shrink-0"
                         >
-                          <X className="w-4 h-4" />
+                          Add
                         </button>
                       )}
                     </div>
-                    {normalizeHttpUrl(editorLink) && (
-                      <TaskAttachmentView
-                        link={normalizeHttpUrl(editorLink) || undefined}
-                        linkPreview={editorLinkPreview}
-                      />
+
+                    {editorChecklist.filter((i) => !i.done).length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        {editorChecklist
+                          .filter((i) => !i.done)
+                          .map((item) => (
+                            <div key={item.id} className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditorChecklist((prev) =>
+                                    prev.map((x) => (x.id === item.id ? { ...x, done: !x.done } : x))
+                                  );
+                                  markEdited();
+                                }}
+                                aria-label="Tick checklist item"
+                                className="w-4 h-4 rounded-[4px] border border-[var(--mut)]/65 hover:border-[var(--c1)] shrink-0 cursor-pointer"
+                              />
+                              <input
+                                type="text"
+                                value={item.text}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditorChecklist((prev) =>
+                                    prev.map((x) => (x.id === item.id ? { ...x, text: val } : x))
+                                  );
+                                  markEdited();
+                                }}
+                                className="flex-1 min-w-0 bg-transparent text-sm text-[var(--fg)] outline-none border-b border-transparent focus:border-[var(--c1)] py-0.5"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditorChecklist((prev) => prev.filter((x) => x.id !== item.id));
+                                  markEdited();
+                                }}
+                                aria-label="Remove item"
+                                className="p-1 text-[var(--mut)] hover:text-[var(--bad)] cursor-pointer shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                      </div>
                     )}
+
+                    {editorChecklist.filter((i) => i.done).length > 0 && (
+                      <div className="pt-1 border-t border-[var(--line)]/60">
+                        <button
+                          type="button"
+                          onClick={() => setShowCompletedChecklist((v) => !v)}
+                          className="text-xs font-medium text-[var(--mut)] hover:text-[var(--fg)] cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <span>
+                            {showCompletedChecklist ? '▾' : '▸'}{' '}
+                            {editorChecklist.filter((i) => i.done).length} checked
+                          </span>
+                        </button>
+                        {showCompletedChecklist && (
+                          <div className="mt-1.5 flex flex-col gap-1.5">
+                            {editorChecklist
+                              .filter((i) => i.done)
+                              .map((item) => (
+                                <div key={item.id} className="flex items-center gap-2 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditorChecklist((prev) =>
+                                        prev.map((x) => (x.id === item.id ? { ...x, done: false } : x))
+                                      );
+                                      markEdited();
+                                    }}
+                                    aria-label="Uncheck item"
+                                    className="w-4 h-4 rounded-[4px] border border-[var(--ok)] bg-[var(--ok)] text-white flex items-center justify-center shrink-0 cursor-pointer"
+                                  >
+                                    <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                  </button>
+                                  <span className="flex-1 min-w-0 text-sm line-through text-[var(--mut)] break-words">
+                                    {item.text}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditorChecklist((prev) => prev.filter((x) => x.id !== item.id));
+                                      markEdited();
+                                    }}
+                                    aria-label="Remove item"
+                                    className="p-1 text-[var(--mut)] hover:text-[var(--bad)] cursor-pointer shrink-0"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowNoteField((v) => !v)}
+                        className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border cursor-pointer transition-colors ${
+                          showNoteField || editorNote.trim()
+                            ? 'border-[var(--warn)]/60 bg-[var(--warn)]/12 text-[var(--fg)] font-medium'
+                            : 'border-[var(--line)] text-[var(--mut)] hover:text-[var(--fg)]'
+                        }`}
+                      >
+                        <StickyNote className="w-3.5 h-3.5 text-[var(--warn)]" />
+                        <span>{showNoteField ? 'Hide note' : 'Add note'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowLinkField((v) => !v)}
+                        className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border cursor-pointer transition-colors ${
+                          showLinkField || editorLink.trim()
+                            ? 'border-[var(--c1)]/60 bg-[var(--c1)]/12 text-[var(--fg)] font-medium'
+                            : 'border-[var(--line)] text-[var(--mut)] hover:text-[var(--fg)]'
+                        }`}
+                      >
+                        <Link2 className="w-3.5 h-3.5 text-[var(--c1)]" />
+                        <span>{showLinkField ? 'Hide link' : 'Add link'}</span>
+                      </button>
+
+                      {(editorTitle.trim() || editorChecklist.length > 0 || editorNote.trim()) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const txt = formatTaskAsPlainText(editorTitle, editorChecklist, editorNote);
+                            navigator.clipboard?.writeText(txt).then(() => {
+                              setCopiedTaskToast(true);
+                              window.setTimeout(() => setCopiedTaskToast(false), 1800);
+                            });
+                          }}
+                          className="min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border border-[var(--line)] text-[var(--mut)] hover:text-[var(--fg)] cursor-pointer transition-colors"
+                        >
+                          {copiedTaskToast ? (
+                            <Check className="w-3.5 h-3.5 text-[var(--ok)]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{copiedTaskToast ? 'Copied' : 'Copy text'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                {(showNoteField || editorNote.trim().length > 0) && (
+                  <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
+                    <StickyNote className="w-4 h-4 mt-1 sm:mt-2.5 text-[var(--warn)] shrink-0" />
+                    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                      <label className="hidden sm:block text-xs font-medium text-[var(--mut)]">
+                        Note <span className="font-normal">· details, links, or outcome (shows in Report)</span>
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={editorNote}
+                        onChange={(e) => {
+                          setEditorNote(e.target.value);
+                          markEdited();
+                        }}
+                        placeholder="Add note, links, or outcome…"
+                        className="w-full min-w-0 px-0 sm:px-3.5 py-0.5 sm:py-2.5 text-sm rounded-none sm:rounded-xl border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] resize-y leading-relaxed outline-none placeholder:text-[var(--mut)]/75"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {(showLinkField || editorLink.trim().length > 0) && (
+                  <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
+                    <Link2 className="w-4 h-4 mt-1.5 sm:mt-2.5 text-[var(--c1)] shrink-0" />
+                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                      <label className="hidden sm:block text-xs font-medium text-[var(--mut)]">
+                        Link <span className="font-normal">· fetches preview image when available</span>
+                      </label>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="url"
+                          value={editorLink}
+                          onChange={(e) => {
+                            setEditorLink(e.target.value);
+                            markEdited();
+                          }}
+                          placeholder="Paste a link (article, YouTube, doc…)"
+                          className="flex-1 min-w-0 px-0 sm:px-3 py-1 sm:py-2 text-sm rounded-none sm:rounded-lg border-0 sm:border sm:border-[var(--line)] bg-transparent sm:bg-[var(--bg)] text-[var(--fg)] outline-none placeholder:text-[var(--mut)]/75"
+                        />
+                        {editorLinkLoading && (
+                          <Loader2 className="w-4 h-4 text-[var(--c1)] animate-spin shrink-0" />
+                        )}
+                        {editorLink && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditorLink('');
+                              setEditorLinkPreview(undefined);
+                              lastFetchedUrlRef.current = '';
+                              markEdited();
+                            }}
+                            aria-label="Clear link"
+                            className="p-1.5 rounded-full text-[var(--mut)] hover:text-[var(--fg)] hover:bg-[var(--bg)] cursor-pointer shrink-0 transition-colors duration-500 ease-in-out"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                      {normalizeHttpUrl(editorLink) && (
+                        <TaskAttachmentView
+                          link={normalizeHttpUrl(editorLink) || undefined}
+                          linkPreview={editorLinkPreview}
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* 5. Attach Photo Row (Google Keep style, compressed locally) */}
                 <div className="py-3 sm:py-0 flex items-start gap-3 min-w-0">
@@ -4302,6 +4885,68 @@ export function TaskBoard({ dark, onToggleDark }: TaskBoardProps) {
               )}
             </div>
           </form>
+        </div>
+      )}
+
+      {confirmBackPrompt && editorMode && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Unsaved changes"
+          className="fixed inset-0 z-[60] bg-black/45 flex items-end sm:items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--panel)] text-[var(--fg)] p-5 shadow-2xl grid gap-3">
+            <h3 className="text-base font-semibold">Go back without saving?</h3>
+            <p className="text-xs text-[var(--mut)] leading-relaxed">
+              You have unsaved changes here. You can keep editing or go back to the board.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={discardAndCloseEditor}
+                className="px-4 py-2 text-xs font-medium rounded-full border border-[var(--line)] text-[var(--fg)] cursor-pointer"
+              >
+                Go back
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmBackPrompt(false)}
+                className="px-4 py-2 text-xs font-semibold rounded-full bg-[var(--pri-bg)] text-[var(--pri-fg)] cursor-pointer"
+              >
+                Stay
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {saveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 -translate-x-1/2 bottom-5 z-[65] pointer-events-auto"
+        >
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[var(--line)] bg-[var(--panel)] text-[var(--fg)] text-xs font-medium shadow-xl transition-all duration-500 ease-in-out">
+            {saveToast.kind === 'saving' || saveToast.kind === 'syncing' ? (
+              <Loader2 className="w-3.5 h-3.5 text-[var(--c1)] animate-spin shrink-0" />
+            ) : saveToast.kind === 'saved' ? (
+              <span className="w-4 h-4 rounded-full bg-[var(--ok)] text-white inline-flex items-center justify-center shrink-0">
+                <Check className="w-2.5 h-2.5" strokeWidth={3} />
+              </span>
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-[var(--warn)] shrink-0" />
+            )}
+            <span>{saveToast.text}</span>
+            {saveToast.kind === 'error' && sync.mode === 'sheet' && (
+              <button
+                type="button"
+                onClick={() => sync.syncNow()}
+                className="ml-1 font-semibold text-[var(--c1)] underline cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -19,6 +19,7 @@ import { getTagCardStyle, getTagColorVar } from '../lib/tags';
 import { renderDetailWithLinks, renderTextWithLinks, splitTitleAndDetail } from '../lib/taskText';
 import { RoundCheckButton } from './RoundCheckButton';
 import { TaskAttachmentView } from './TaskAttachmentView';
+import { ChecklistCardBlock } from './ChecklistCardBlock';
 
 interface MobileDayViewProps {
   date: string;
@@ -28,6 +29,7 @@ interface MobileDayViewProps {
   isTagVisible: (task: SimpleTaskRow) => boolean;
   justDroppedId: string | null;
   onToggleDone: (taskId: string) => void;
+  onToggleChecklistItem: (taskId: string, itemId: string) => void;
   onToggleDoneMany: (taskIds: string[]) => void;
   onTogglePinMany: (taskIds: string[]) => void;
   onDeleteMany: (taskIds: string[]) => void;
@@ -46,6 +48,7 @@ export function MobileDayView({
   isTagVisible,
   justDroppedId,
   onToggleDone,
+  onToggleChecklistItem,
   onToggleDoneMany,
   onTogglePinMany,
   onDeleteMany,
@@ -265,6 +268,11 @@ export function MobileDayView({
           ) : (
             renderDetailWithLinks(detail)
           )}
+          <ChecklistCardBlock
+            items={task.checklist}
+            taskDone={isDoneSection}
+            onToggleItem={inSelectMode ? undefined : (itemId) => onToggleChecklistItem(task.id, itemId)}
+          />
           {task.note && (
             <div
               className={`mt-1 text-xs leading-snug text-[var(--fg)]/80 whitespace-pre-wrap break-words ${

@@ -1,5 +1,6 @@
 import type { SimpleTaskRow, SortMode } from '../types';
 import { repeatPlan } from './dates';
+import { serializeChecklistCell } from './checklist';
 
 // CSV export (opens in Excel / Google Sheets) and list sorting
 export function buildFourColumnCsv(rows: SimpleTaskRow[]): string {
@@ -10,10 +11,22 @@ export function buildFourColumnCsv(rows: SimpleTaskRow[]): string {
   const sorted = [...rows].sort(
     (a, b) => a.date.localeCompare(b.date) || Number(a.done) - Number(b.done) || a.order - b.order
   );
-  const lines = [['Date', 'Done', 'Tag', 'Task & Detail', 'Repeat', 'Note'].join(',')];
+  const lines = [['Date', 'Done', 'Tag', 'Task & Detail', 'Repeat', 'Note', 'Checklist'].join(',')];
   sorted.forEach((r) => {
-    const repeat = r.repeatId ? `${repeatPlan(r.repeatEvery).short} ${r.repeatEvery === 0 ? '' : `${r.repeatIndex}/${r.repeatTotal} `}#${r.repeatId}` : 'One-time';
-    lines.push([esc(r.date), r.done ? 'TRUE' : 'FALSE', esc(r.tag || ''), esc(r.text), esc(repeat), esc(r.note || '')].join(','));
+    const repeat = r.repeatId
+      ? `${repeatPlan(r.repeatEvery).short} ${r.repeatEvery === 0 ? '' : `${r.repeatIndex}/${r.repeatTotal} `}#${r.repeatId}`
+      : 'One-time';
+    lines.push(
+      [
+        esc(r.date),
+        r.done ? 'TRUE' : 'FALSE',
+        esc(r.tag || ''),
+        esc(r.text),
+        esc(repeat),
+        esc(r.note || ''),
+        esc(serializeChecklistCell(r.checklist)),
+      ].join(',')
+    );
   });
   return lines.join('\n');
 }

@@ -1,6 +1,7 @@
 import type { SimpleTaskRow } from '../types';
 import { repeatDate, repeatPlan } from './dates';
 import { splitTitleAndDetail } from './taskText';
+import { parseChecklistCell } from './checklist';
 
 // Turns a .csv or .ics (calendar export) file into tasks.
 // Nothing leaves the browser: the file is read on the user's device.
@@ -91,18 +92,16 @@ function parseRepeatCell(raw: string): ParsedRepeat | null {
   if (low === 'one-time' || low === 'one time' || low === 'none' || low === 'no' || low === "doesn't repeat") {
     return null;
   }
-
   const idMatch = s.match(/#([^\s,]+)\s*$/);
   const sourceId = idMatch ? idMatch[1] : undefined;
   const withoutId = idMatch ? s.slice(0, idMatch.index).trim() : s;
-
   const countMatch = withoutId.match(/(\d+)\s*\/\s*(\d+)/);
   const repeatIndex = countMatch ? Math.max(1, parseInt(countMatch[1], 10)) : undefined;
   const repeatTotal = countMatch ? Math.max(repeatIndex || 1, parseInt(countMatch[2], 10)) : undefined;
-
   const body = withoutId.toLowerCase();
   let repeatEvery: number | null = null;
   if (/\b(daily|every\s*day)\b/.test(body)) repeatEvery = 0;
+  else if (/\b(weekly|every\s*week|week)\b/.test(body)) repeatEvery = 7;
   else if (/\b(every\s*3\s*months?|quarterly|3\s*months?)\b/.test(body)) repeatEvery = 3;
   else if (/\b(yearly|annual|every\s*year)\b/.test(body)) repeatEvery = 12;
   else if (/\b(monthly|every\s*month|month)\b/.test(body)) repeatEvery = 1;
@@ -111,7 +110,6 @@ function parseRepeatCell(raw: string): ParsedRepeat | null {
   } else if (body.includes('repeat')) {
     repeatEvery = 1;
   }
-
   if (repeatEvery === null) return null;
   return { repeatEvery, repeatIndex, repeatTotal, sourceId, hasSlash: !!countMatch };
 }
@@ -127,6 +125,7 @@ function parseCsv(content: string): ImportedTask[] {
   const iTask = find('task', 'title', 'name', 'subject');
   const iNotes = find('notes', 'detail', 'description');
   const iRepeat = find('repeat', 'recurrence', 'frequency');
+  const iChecklist = find('checklist', 'subtasks', 'items');
   const iNote = head.findIndex((h, idx) => idx !== iNotes && (h === 'note' || h === 'outcome' || h === 'result'));
   if (iDate < 0 || iTask < 0) return [];
 
@@ -142,6 +141,7 @@ function parseCsv(content: string): ImportedTask[] {
     if (!date || !title) return;
     const notes = iNotes >= 0 && iNotes !== iTask ? (r[iNotes] || '').trim() : '';
     const note = iNote >= 0 ? (r[iNote] || '').trim() : '';
+    const checklist = iChecklist >= 0 ? parseChecklistCell(r[iChecklist] || '') : [];
     const doneRaw = iDone >= 0 ? (r[iDone] || '').trim().toLowerCase() : '';
     const text = notes ? `${title}\n${notes}` : title;
     const task: ImportedTask = {
@@ -149,6 +149,7 @@ function parseCsv(content: string): ImportedTask[] {
       done: ['true', 'yes', 'y', '1', 'done', 'completed', '✓', 'x'].includes(doneRaw),
       tag: iTag >= 0 && r[iTag]?.trim() ? r[iTag].trim() : undefined,
       text,
+      ...(checklist.length > 0 ? { checklist } : {}),
       ...(note ? { note } : {}),
     };
 
@@ -175,7 +176,6 @@ function parseCsv(content: string): ImportedTask[] {
     out.push(task);
   });
 
-  // Fill in missing copy numbers for older/manual rows and expand single hand-typed non-daily Excel rows.
   groupEntries.forEach((items, repeatId) => {
     items.sort((a, b) => a.row.date.localeCompare(b.row.date));
     const totalInGroup = items.length;
@@ -220,7 +220,6 @@ function icsDate(value: string, params: string): { date: string; time: string } 
   if (!m) return null;
   if (!m[4] || /VALUE=DATE(?!-)/.test(params)) return { date: `${m[1]}-${m[2]}-${m[3]}`, time: '' };
   if (m[7] === 'Z') {
-    // UTC time: show it in the user's own time zone
     const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
     const pad = (n: number) => String(n).padStart(2, '0');
     return {
@@ -232,7 +231,6 @@ function icsDate(value: string, params: string): { date: string; time: string } 
 }
 
 function parseIcs(content: string): ImportedTask[] {
-  // Unfold wrapped lines (a line starting with a space continues the previous one)
   const lines = content.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');
   const out: ImportedTask[] = [];
   let ev: Record<string, { value: string; params: string }> | null = null;
